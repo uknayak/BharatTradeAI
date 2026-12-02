@@ -369,11 +369,12 @@
                         <span>{{ opportunity.quote_source }} snapshot price <strong>{{ opportunity.current_price | currency:'INR':'symbol':'1.2-2' }}</strong></span>
                         <span>Quote time <strong>{{ opportunity.quote_timestamp | date:'dd MMM y, HH:mm:ss':'Asia/Kolkata' }} IST</strong></span>
                         <span>Daily change <strong [class.stock-up]="opportunity.daily_change_pct >= 0" [class.stock-down]="opportunity.daily_change_pct < 0">{{ opportunity.daily_change_pct > 0 ? '+' : '' }}{{ opportunity.daily_change_pct | number:'1.2-2' }}%</strong></span>
-                        <span>Direction <strong>{{ opportunity.predicted_direction }}</strong></span>
+                        <span>Trend <strong>{{ opportunity.trend_classification ?? opportunity.predicted_direction }}</strong></span>
+                        <span>Evidence assessment <strong>{{ opportunity.recommendation?.label ?? 'NOT RATED' }}</strong></span>
                         <span>Model validation <strong>Chronological out-of-sample evaluated · calibrated</strong></span>
                         <span>Risk <strong>{{ opportunity.risk_classification.level }} · {{ opportunity.risk_classification.summary }}</strong></span>
                         <span>FinBERT news <strong>{{ opportunity.news_sentiment.label }} · {{ opportunity.news_sentiment.analyzed_article_count }}/{{ opportunity.news_sentiment.article_count }} analyzed</strong></span>
-                        <span>Expected price range <strong>{{ opportunity.expected_price_range ? (opportunity.expected_price_range.low | currency:'INR':'symbol':'1.2-2') + ' – ' + (opportunity.expected_price_range.high | currency:'INR':'symbol':'1.2-2') : 'Not supported by the direction-only model' }}</strong></span>
+                        <span>Next-session range <strong>{{ opportunity.expected_price_range ? (opportunity.expected_price_range.low | currency:'INR':'symbol':'1.2-2') + ' – ' + (opportunity.expected_price_range.high | currency:'INR':'symbol':'1.2-2') : 'Not validated' }}</strong></span>
                       </div>
                       <div class="ai-opportunity-technical">
                         <strong>Technical & historical context</strong>
@@ -467,7 +468,7 @@
                 @let companyNews = aiPickCompanyNews(pick.symbol);
                 <button type="button" class="ai-pick-card panel" [class.ai-pick-selected]="selectedAiStockPick?.id === pick.id" [attr.aria-pressed]="selectedAiStockPick?.id === pick.id" (click)="selectAiStockPick(pick.id)">
                   <span class="ai-pick-card-top"><span class="ai-pick-exchange">{{ pick.exchange }} · {{ stockQuotes()?.provider ?? 'MARKET FEED' }}</span><span class="ai-pick-sector">{{ pick.sector ?? 'Sector not configured' }}</span></span>
-                  <span class="ai-pick-company">{{ pick.companyName }}</span>
+                  <span class="ai-pick-company">{{ pick.companyName }} · {{ prediction?.trend_classification ?? 'TREND NOT VALIDATED' }}</span>
                   <span class="ai-pick-symbol">{{ pick.exchange }}: {{ pick.symbol }}</span>
                   <span class="ai-pick-prices"><strong>{{ quote?.lastPrice === null || quote?.lastPrice === undefined ? 'Quote unavailable' : (quote?.lastPrice | currency:'INR':'symbol':'1.2-2') }}</strong><span [class.stock-up]="(quote?.changePct ?? 0) >= 0" [class.stock-down]="(quote?.changePct ?? 0) < 0"><small>TODAY</small> {{ quote?.changePct === null || quote?.changePct === undefined ? '—' : (quote!.changePct! > 0 ? '+' : '') + (quote!.changePct! | number:'1.2-2') + '%' }}</span></span>
                   <span class="ai-pick-live-time">Quote time · {{ quote?.timestamp ? (quote?.timestamp | date:'dd MMM, HH:mm:ss':'Asia/Kolkata') + ' IST' : (quote?.timestampStatus === 'future_timestamp' && quote?.providerTimestamp ? 'provider time unverified: ' + (quote?.providerTimestamp | date:'dd MMM, HH:mm:ss':'Asia/Kolkata') + ' IST' : 'unavailable') }}{{ quote?.timestampStatus === 'clock_skew' ? ' · provider clock adjusted' : '' }}</span>
@@ -477,7 +478,7 @@
                     <span><small>Upward probability</small><strong>{{ prediction?.status === 'ready' && prediction?.upward_probability !== undefined ? (prediction!.upward_probability! * 100 | number:'1.1-1') + '%' : 'Not validated' }}</strong></span>
                   </span>
                   @if (prediction?.status === 'ready') { <span class="ai-pick-progress" aria-hidden="true"><span [style.width.%]="prediction!.upward_probability! * 100"></span></span> }
-                  <span class="ai-pick-tags"><span class="ai-pick-risk" [class.risk-low]="prediction?.status === 'ready'">{{ prediction?.status === 'ready' ? (prediction?.probability_threshold_met ? '80%+ calibrated screen' : 'Validated model') : (prediction?.status ?? 'status pending') }}</span><span class="ai-pick-sentiment" [class.sentiment-positive]="companyNews?.sentiment === 'POSITIVE'" [class.sentiment-negative]="companyNews?.sentiment === 'NEGATIVE'">{{ companyNews?.sentiment ?? 'NO NEWS DATA' }} · {{ companyNews?.articleCount ?? 0 }} ARTICLES</span></span>
+                  <span class="ai-pick-tags"><span class="ai-pick-risk" [class.risk-low]="prediction?.status === 'ready'">{{ prediction?.status === 'ready' ? (prediction?.probability_threshold_met ? '80%+ calibrated screen' : 'Validated model') : (prediction?.status ?? 'status pending') }}</span><span class="ai-pick-sentiment" [class.sentiment-positive]="companyNews?.sentiment === 'POSITIVE'" [class.sentiment-negative]="companyNews?.sentiment === 'NEGATIVE'">{{ companyNews?.sentiment ?? 'NO NEWS DATA' }} · {{ companyNews?.articleCount ?? 0 }} ARTICLES</span>@if (prediction?.recommendation; as action) { <span class="ai-pick-action" [class.action-buy]="action.label === 'BUY BIAS'" [class.action-avoid]="action.label === 'AVOID'">{{ action.label }}</span> }</span>
                   <span class="ai-pick-date">Model input date · {{ prediction?.last_market_time ? (prediction?.last_market_time | date:'dd MMM y':'Asia/Kolkata') : 'daily history unavailable' }}</span>
                 </button>
               }
@@ -487,7 +488,7 @@
               @let selectedQuote = aiPickLiveQuote(pick);
               @let selectedPrediction = aiPickPrediction(pick.symbol);
               <section class="ai-pick-detail panel" aria-label="Live market and validated model analysis">
-                <div class="ai-pick-detail-heading"><div><p class="eyebrow">LIVE MARKET CONTEXT · MODEL STATUS</p><h2>{{ pick.companyName }}</h2><p>{{ pick.exchange }}: {{ pick.symbol }} · {{ pick.sector ?? 'Sector not configured' }}</p></div><span class="ai-pick-detail-badge">{{ selectedPrediction?.status === 'ready' ? 'OUT-OF-SAMPLE VALIDATED' : (selectedPrediction?.status ?? 'MODEL STATUS LOADING') }}</span></div>
+                <div class="ai-pick-detail-heading"><div><p class="eyebrow">LIVE MARKET CONTEXT · MODEL STATUS</p><h2>{{ pick.companyName }} · {{ selectedPrediction?.trend_classification ?? 'TREND NOT VALIDATED' }}</h2><p>{{ pick.exchange }}: {{ pick.symbol }} · {{ pick.sector ?? 'Sector not configured' }}</p></div><span class="ai-pick-detail-badge">{{ selectedPrediction?.status === 'ready' ? 'OUT-OF-SAMPLE VALIDATED' : (selectedPrediction?.status ?? 'MODEL STATUS LOADING') }}</span></div>
                 <div class="ai-pick-detail-facts">
                   <div><span>Current price · {{ stockQuotes()?.provider ?? 'provider' }}</span><strong>{{ selectedQuote?.lastPrice === null || selectedQuote?.lastPrice === undefined ? '—' : (selectedQuote?.lastPrice | currency:'INR':'symbol':'1.2-2') }}</strong></div>
                   <div><span>Daily move</span><strong [class.stock-up]="(selectedQuote?.changePct ?? 0) >= 0" [class.stock-down]="(selectedQuote?.changePct ?? 0) < 0">{{ selectedQuote?.changePct === null || selectedQuote?.changePct === undefined ? '—' : (selectedQuote!.changePct! > 0 ? '+' : '') + (selectedQuote!.changePct! | number:'1.2-2') + '%' }}</strong></div>
@@ -500,7 +501,7 @@
                 </div>
                 <section class="ai-model-panel" aria-label="Validated next-session stock direction">
                   <div class="ai-history-heading">
-                    <div><p class="eyebrow">NEXT REGULAR SESSION · XGBOOST + LSTM</p><h3>Stock direction model</h3></div>
+                    <div><p class="eyebrow">NEXT SESSION · VALIDATED MULTI-MODEL FORECAST</p><h3>Stock direction and price outlook</h3><p class="ai-forecast-stock-label">{{ pick.companyName }} · {{ pick.exchange }}:{{ pick.symbol }}</p></div>
                     <button type="button" class="secondary-button" [disabled]="aiModelTraining() || aiPredictionLoading()" (click)="trainAiStockModel()">
                       <span [class.spinning]="aiModelTraining()">↻</span>
                       {{ aiModelTraining() ? 'Training and backtesting' : 'Train + evaluate model' }}
@@ -540,6 +541,38 @@
                       }
                       @if (prediction.metrics?.walk_forward_xgboost; as walkForward) {
                         <p class="ai-model-status">Expanding-window XGBoost backtest · {{ walkForward.sample_count }} observations · F1 {{ walkForward.f1 | number:'1.2-2' }} · Brier {{ walkForward.brier_score | number:'1.3-3' }}. Ensemble selected by a separate chronological validation window: {{ prediction.ensemble?.used ? 'yes' : 'no; best individual model retained' }}.</p>
+                      }
+                      @if (prediction.forecasts; as forecasts) {
+                        <section class="ai-horizon-forecasts" aria-label="Validated multi-horizon forecasts">
+                          <div><strong>Future price outlook</strong><small>Modelled close range · nominal 80% interval; actual test coverage is shown per horizon.</small></div>
+                          @for (horizon of forecastHorizons; track horizon.key) {
+                            @let forecast = forecasts[horizon.key];
+                            <article class="ai-horizon-row">
+                              <strong>{{ horizon.label }}</strong>
+                              @if (forecast.status === 'ready' && forecast.expected_price_range; as priceRange) {
+                                <span>{{ forecast.direction }} · {{ forecast.upward_probability! * 100 | number:'1.1-1' }}% upward probability</span>
+                                <span>Expected {{ forecast.expected_price! | currency:'INR':'symbol':'1.2-2' }}</span>
+                                <span>Range {{ priceRange.low | currency:'INR':'symbol':'1.2-2' }} – {{ priceRange.high | currency:'INR':'symbol':'1.2-2' }}</span>
+                                <span>Direction models: XGBoost, Random Forest, LightGBM, LSTM, GRU</span>
+                                @if (forecast.range_metrics; as rangeMetrics) {
+                                  <span>Range test coverage {{ rangeMetrics.out_of_sample_coverage * 100 | number:'1.0-0' }}% · {{ rangeMetrics.out_of_sample_sample_count }} observations</span>
+                                } @else { <span>Price-band method: calibrated historical residual interval</span> }
+                              } @else {
+                                <span class="ai-model-status">{{ forecast.message ?? ('Forecast status: ' + forecast.validation_status.replaceAll('_', ' ')) }}</span>
+                              }
+                            </article>
+                          }
+                        </section>
+                      }
+                      @if (prediction.recommendation; as action) {
+                        <div class="ai-evidence-action">
+                          <strong>Evidence assessment · {{ action.label }}</strong>
+                          <span>{{ action.reason }}</span>
+                          <small>Rule-based screening, not personal financial advice. NOT RATED means required horizons did not pass validation.</small>
+                        </div>
+                      }
+                      @if (prediction.forecast_model_suite_complete === false) {
+                        <p class="ai-model-status">This saved model does not yet have all three validated forecast horizons. Run “Train + evaluate model” to build or refresh the forecast suite.</p>
                       }
                       <p class="ai-model-status">{{ prediction.probability_note }}</p>
                       <p class="ai-model-status">Model daily-bar input through {{ prediction.last_market_time ? (prediction.last_market_time | date:'dd MMM y, HH:mm':'Asia/Kolkata') + ' IST' : 'unknown time' }}; current quote time {{ selectedQuote?.timestamp ? (selectedQuote?.timestamp | date:'dd MMM y, HH:mm':'Asia/Kolkata') + ' IST' : 'unavailable' }}. The intraday quote is displayed as context, not inserted into the daily-bar model. FinBERT news context: {{ prediction.news_context ?? 'unavailable' }}; market context: {{ prediction.market_context ?? 'unavailable' }}; sector context: {{ prediction.sector_context ?? 'unavailable' }}.

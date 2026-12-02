@@ -16,7 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.data.news import fetch_market_news
 from app.db.database import SessionLocal
 from app.services.ai_picks.news_models import AIPickNewsSync, AIStockNews, AIStockNewsSnapshot
-from app.services.market.live_quotes import AI_STOCK_UNIVERSE, WATCHLIST
+from app.services.market.live_quotes import AI_STOCK_UNIVERSE
 
 logger = logging.getLogger(__name__)
 NEWS_LOOKBACK = timedelta(days=7)
@@ -26,6 +26,7 @@ _sync_lock = threading.Lock()
 _legacy_archive_lock = threading.Lock()
 _legacy_archive_complete = False
 _legacy_archive_session_id: int | None = None
+WATCHLIST = AI_STOCK_UNIVERSE
 
 COMPANY_ALIASES: dict[str, tuple[str, ...]] = {
     "RELIANCE": ("reliance", "reliance industries"),
@@ -82,9 +83,17 @@ def _parse_published_at(value: Any) -> datetime | None:
     return result.astimezone(timezone.utc)
 
 
-def _matches_company(symbol: str, title: str, description: str, provider_symbols: Any) -> bool:
+def _matches_company(
+    symbol: str,
+    title: str,
+    description: str,
+    provider_symbols: Any,
+    *,
+    company_name: str | None = None,
+) -> bool:
     searchable = f" {title} {description} ".casefold()
-    for alias in COMPANY_ALIASES.get(symbol, ()):
+    aliases = (*COMPANY_ALIASES.get(symbol, ()), *((company_name,) if company_name else ()))
+    for alias in aliases:
         if re.search(rf"(?<![a-z0-9]){re.escape(alias.casefold())}(?![a-z0-9])", searchable):
             return True
     values = provider_symbols if isinstance(provider_symbols, (list, tuple, set)) else [provider_symbols]
@@ -136,7 +145,13 @@ def _news_rows_for_instrument(
             continue
         description = str(article.get("description") or "")
         symbols = article.get("symbols", ())
-        if not _matches_company(symbol, title, description, symbols):
+        if not _matches_company(
+            symbol,
+            title,
+            description,
+            symbols,
+            company_name=instrument["name"],
+        ):
             continue
         published_at = _parse_published_at(article.get("published_at"))
         if published_at is None:
@@ -393,7 +408,11 @@ def archive_news_intelligence_articles(response: dict[str, Any]) -> dict[str, An
         score = max(-1.0, min(1.0, score))
         for instrument in AI_STOCK_UNIVERSE:
             if instrument["type"] != "EQUITY" or not _matches_company(
-                instrument["symbol"], title, description, symbols
+                instrument["symbol"],
+                title,
+                description,
+                symbols,
+                company_name=instrument["name"],
             ):
                 continue
             rows.append(

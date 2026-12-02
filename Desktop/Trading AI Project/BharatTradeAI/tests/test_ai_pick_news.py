@@ -97,6 +97,44 @@ def test_ai_news_sync_maps_deduplicates_and_scores_per_company(monkeypatch):
     assert company["articles"][0]["publishedAt"] < response["cutoff"]
 
 
+def test_ai_news_sync_covers_extended_universe_and_matches_company_name(monkeypatch):
+    sessions = _isolated_sessions(monkeypatch)
+    instrument = next(row for row in news.WATCHLIST if row["symbol"] == "SBILIFE")
+    monkeypatch.setattr(news, "WATCHLIST", (instrument,))
+    def fake_fetch_market_news(**kwargs):
+        assert kwargs["query"]
+        return {
+            "source": "GDELT",
+            "articles": [
+                {
+                    "title": "SBI Life Insurance announces new protection plan",
+                    "description": "The insurer expanded its policy offering.",
+                    "url": "https://news.example/sbi-life-plan",
+                    "source": "Example Finance",
+                    "published_at": datetime.now(timezone.utc).isoformat(),
+                    "symbols": (),
+                }
+            ],
+        }
+
+    monkeypatch.setattr(news, "fetch_market_news", fake_fetch_market_news)
+
+    sync_result = news.sync_ai_pick_news(manual=False)
+    response = news.get_ai_pick_news()
+    company = next(item for item in response["companies"] if item["symbol"] == "SBILIFE")
+    db = sessions()
+    try:
+        stored = db.query(AIStockNews).filter_by(symbol="SBILIFE").count()
+    finally:
+        db.close()
+
+    assert sync_result["status"] == "ok"
+    assert sync_result["syncedSymbols"] == ["SBILIFE"]
+    assert stored == 1
+    assert company["articleCount"] == 1
+    assert company["articles"][0]["title"] == "SBI Life Insurance announces new protection plan"
+
+
 def test_ai_news_event_classifier_covers_requested_event_categories():
     cases = {
         "quarterly results": "QUARTERLY_RESULTS",

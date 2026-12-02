@@ -140,6 +140,11 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly aiOpportunitiesLoading = signal(false);
   readonly aiOpportunitiesError = signal('');
   readonly aiOpportunityThresholdPercent = signal<65 | 70 | 80>(80);
+  readonly forecastHorizons = [
+    { key: '1d', label: 'Next trading session' },
+    { key: '5d', label: 'Next 5 trading sessions' },
+    { key: '30d', label: 'Next 30 trading sessions' }
+  ] as const;
   readonly aiModelTraining = signal(false);
   readonly aiModelTrainingNotice = signal('');
   readonly aiPredictionError = signal('');

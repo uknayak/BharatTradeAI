@@ -346,10 +346,23 @@ export interface AiStockDirectionResponse {
   upward_probability?: number;
   downward_probability?: number;
   direction?: 'UP' | 'DOWN';
+  trend_classification?: 'BULLISH' | 'BEARISH' | 'SIDEWAYS' | null;
+  forecasts?: Record<string, AiStockHorizonForecast>;
+  recommendation?: {
+    label: 'BUY BIAS' | 'HOLD' | 'AVOID' | 'NOT RATED';
+    status: string;
+    reason: string;
+  };
+  forecast_model_suite_version?: number;
+  forecast_model_suite_complete?: boolean;
   probability_threshold_met?: boolean;
   threshold?: number;
   probability_note?: string;
-  model_probabilities?: { xgboost_upward: number; lstm_upward: number };
+  model_probabilities?: {
+    xgboost_upward: number;
+    lstm_upward: number;
+    multi_model_next_session_upward?: number | null;
+  };
   ensemble?: { used: boolean; xgboost_weight: number; lstm_weight: number };
   metrics?: {
     xgboost?: AiStockModelMetrics;
@@ -376,6 +389,38 @@ export interface AiStockDirectionResponse {
   prediction?: AiStockDirectionResponse;
 }
 
+export interface AiStockHorizonForecast {
+  status: string;
+  validation_status: string;
+  message?: string;
+  horizon_sessions?: number;
+  direction?: 'BULLISH' | 'BEARISH' | 'SIDEWAYS';
+  upward_probability?: number;
+  downward_probability?: number;
+  expected_return_pct?: number;
+  expected_price?: number;
+  expected_price_range?: {
+    low: number;
+    high: number;
+    coverage: number;
+    method: string;
+  };
+  component_probabilities?: Record<string, number>;
+  model_weights?: Record<string, number>;
+  direction_metrics?: {
+    selected?: AiStockModelMetrics;
+    models?: Record<string, { selection: AiStockModelMetrics; out_of_sample: AiStockModelMetrics }>;
+  };
+  range_metrics?: {
+    selected_regressor: string;
+    selection_mae_return_pct: number;
+    out_of_sample_mae_return_pct: number;
+    nominal_coverage: number;
+    out_of_sample_coverage: number;
+    out_of_sample_sample_count: number;
+  };
+}
+
 export interface AiStockPredictionsResponse {
   status: 'ready' | 'no_data';
   provider: string;
@@ -394,8 +439,14 @@ export interface AiStockOpportunity {
   quote_timestamp: string;
   upward_probability: number;
   predicted_direction: 'UP' | 'DOWN';
-  expected_price_range: { low: number; high: number } | null;
+  expected_price_range: { low: number; high: number; coverage?: number; method?: string } | null;
   expected_price_range_status: string;
+  trend_classification?: 'BULLISH' | 'BEARISH' | 'SIDEWAYS' | null;
+  recommendation?: {
+    label: 'BUY BIAS' | 'HOLD' | 'AVOID' | 'NOT RATED';
+    status: string;
+    reason: string;
+  };
   news_sentiment: {
     label: string;
     score: number | null;

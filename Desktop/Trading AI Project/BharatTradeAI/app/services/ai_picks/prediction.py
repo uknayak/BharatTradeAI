@@ -18,6 +18,11 @@ from app.db.database import SessionLocal
 from app.db.models import MarketInstrument
 from app.ml.ensemble import compare_news_feature_walk_forward, train_direction_ensemble
 from app.ml.features import build_direction_features, build_direction_training_set
+from app.ml.forecasting import (
+    HORIZONS,
+    predict_multi_horizon_forecasts,
+    train_multi_horizon_forecasts,
+)
 from app.ml.lstm import build_ohlcv_sequences, predict_lstm_probabilities
 from app.ml.ensemble import _calibrate
 from app.services.ai_picks.news_models import (
@@ -36,6 +41,7 @@ MARKET_TIMEZONE = ZoneInfo("Asia/Kolkata")
 HISTORY_READY_TIME = time(hour=16, minute=15)
 FRESHNESS_HALF_LIFE_HOURS = 48
 UPWARD_PROBABILITY_THRESHOLD = 0.8
+FORECAST_MODEL_SUITE_VERSION = 2
 _training_lock = threading.Lock()
 _watchlist_job_lock = threading.Lock()
 _watchlist_jobs: dict[str, dict[str, Any]] = {}
@@ -278,6 +284,9 @@ def _load_market_data(symbol: str) -> tuple[dict[str, str], list[dict[str, Any]]
             )
             .one_or_none()
         )
+        latest_provider_market_time = (
+            valid_rows[-1].candle_time if valid_rows else None
+        )
         if valid_rows and not _is_complete_daily_bar(
             valid_rows[-1].candle_time,
             sync_state.last_synced_at if sync_state else None,
@@ -293,6 +302,7 @@ def _load_market_data(symbol: str) -> tuple[dict[str, str], list[dict[str, Any]]
             "market_returns": {},
             "sector": None,
         }
+        context["latest_provider_market_time"] = latest_provider_market_time
         candles = [
             {
                 "open": float(row.open),
@@ -312,28 +322,37 @@ def _load_market_data(symbol: str) -> tuple[dict[str, str], list[dict[str, Any]]
     return instrument, candles, context
 
 
-def _data_status(candles: list[dict[str, Any]]) -> dict[str, Any]:
+def _data_status(
+    candles: list[dict[str, Any]],
+    *,
+    latest_provider_market_time: datetime | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
     if not candles:
         return {
             "status": "insufficient_data",
             "message": "No valid daily OHLCV history is stored for this symbol.",
             "sample_count": 0,
             "latest_market_time": None,
+            "freshness_reference_time": None,
         }
     latest = _as_utc(candles[-1]["candle_time"])
-    age = datetime.now(timezone.utc) - latest
+    freshness_reference = _as_utc(latest_provider_market_time or latest)
+    age = _as_utc(now or datetime.now(timezone.utc)) - freshness_reference
     if age.total_seconds() > 4 * 24 * 60 * 60:
         return {
             "status": "stale_data",
             "message": "The latest daily candle is more than four days old; sync market history before training.",
             "sample_count": len(candles),
             "latest_market_time": latest.isoformat(),
+            "freshness_reference_time": freshness_reference.isoformat(),
         }
     return {
         "status": "ready",
         "message": None,
         "sample_count": len(candles),
         "latest_market_time": latest.isoformat(),
+        "freshness_reference_time": freshness_reference.isoformat(),
     }
 
 
@@ -343,7 +362,10 @@ def evaluate_stock_news_feature_impact(symbol: str, *, step: int = 60) -> dict[s
         raise PredictionTrainingInProgress("A stock prediction training job is already running.")
     try:
         instrument, candles, context = _load_market_data(symbol)
-        data_status = _data_status(candles)
+        data_status = _data_status(
+            candles,
+            latest_provider_market_time=context.get("latest_provider_market_time"),
+        )
         response: dict[str, Any] = {
             "symbol": instrument["symbol"],
             "exchange": instrument["exchange"],
@@ -435,7 +457,10 @@ def train_stock_direction_model(
         raise PredictionTrainingInProgress("A stock prediction training job is already running.")
     try:
         instrument, candles, context = _load_market_data(symbol)
-        data_status = _data_status(candles)
+        data_status = _data_status(
+            candles,
+            latest_provider_market_time=context.get("latest_provider_market_time"),
+        )
         response: dict[str, Any] = {
             "symbol": instrument["symbol"],
             "exchange": instrument["exchange"],
@@ -485,10 +510,29 @@ def train_stock_direction_model(
         if trained["status"] != "ready":
             return {**response, **trained}
 
+        complete_features = build_direction_features(
+            candles,
+            news_sentiment=context["news_sentiment"],
+            sector_returns=context["sector_returns"],
+            market_returns=context["market_returns"],
+        )
+        usable_indices = [
+            index
+            for index, row in enumerate(complete_features)
+            if all(math.isfinite(value) for value in row.values())
+        ]
+        forecast_training = train_multi_horizon_forecasts(
+            complete_features,
+            candles,
+            usable_indices,
+            epochs=lstm_epochs,
+        )
         model_data = trained.pop("artifacts")
         payload = {
             "symbol": instrument["symbol"],
             "exchange": instrument["exchange"],
+            "forecast_model_suite_version": FORECAST_MODEL_SUITE_VERSION,
+            "forecast_model_suite_complete": forecast_training["status"] == "ready",
             "model_version": None,
             "trained_at": datetime.now(timezone.utc).isoformat(),
             "latest_market_time": data_status["latest_market_time"],
@@ -497,7 +541,10 @@ def train_stock_direction_model(
             "metrics": trained["metrics"],
             "calibration_status": trained["calibration_status"],
             "model_data": model_data,
+            "forecast_models": forecast_training["artifacts"],
         }
+        trained["forecasts"] = forecast_training["forecasts"]
+        trained["forecast_training_status"] = forecast_training["status"]
         root = artifact_directory or MODEL_DIRECTORY
         version, _ = _write_artifact(payload, instrument["symbol"], root)
         payload["model_version"] = version
@@ -516,7 +563,7 @@ def train_stock_direction_model(
     except (ImportError, ModuleNotFoundError) as exc:
         logger.exception("Prediction model dependency is unavailable for %s.", symbol)
         raise PredictionModelUnavailable(
-            "XGBoost, scikit-learn, and PyTorch are required for prediction training."
+            "XGBoost, LightGBM, scikit-learn, and PyTorch are required for prediction training."
         ) from exc
     except SQLAlchemyError:
         raise
@@ -554,6 +601,47 @@ def _prediction_payload(
     lstm_probability = float(_calibrate(model_data["lstm_calibrator"], lstm_raw)[0])
     xgb_weight = float(model_data["xgboost_weight"])
     upward_probability = xgb_weight * xgb_probability + (1 - xgb_weight) * lstm_probability
+    horizon_forecasts = (
+        predict_multi_horizon_forecasts(
+            payload["forecast_models"],
+            features,
+            candles,
+        )
+        if payload.get("forecast_models")
+        else {
+            f"{horizon}d": {
+                "status": "retraining_required",
+                "validation_status": "retraining_required",
+                "message": "Retrain this legacy model to generate the validated multi-horizon forecasts.",
+            }
+            for horizon in HORIZONS
+        }
+    )
+    one_day_forecast = horizon_forecasts.get("1d", {})
+    if one_day_forecast.get("status") == "ready":
+        upward_probability = one_day_forecast["upward_probability"]
+    five_day_forecast = horizon_forecasts.get("5d", {})
+    trend_classification = (
+        five_day_forecast.get("direction")
+        if five_day_forecast.get("status") == "ready"
+        else None
+    )
+    recommendation = _evidence_recommendation(
+        horizon_forecasts,
+        technical_indicators={
+            "ema_20_gap_pct": features["ema_20_gap"] * 100,
+            "sma_200_gap_pct": features["sma_200_gap"] * 100,
+        },
+        risk_level=(
+            "HIGH"
+            if features["atr_14_pct"] * 100 >= 4
+            or features["volatility_20"] * 100 >= 3
+            else "MEDIUM"
+            if features["atr_14_pct"] * 100 >= 2
+            or features["volatility_20"] * 100 >= 1.5
+            else "LOW"
+        ),
+    )
     technical_indicators = {
         "rsi_14": features["rsi_14"] * 100,
         "volume_ratio": features["volume_ratio"],
@@ -590,6 +678,11 @@ def _prediction_payload(
         "upward_probability": upward_probability,
         "downward_probability": 1 - upward_probability,
         "direction": "UP" if upward_probability >= 0.5 else "DOWN",
+        "trend_classification": trend_classification,
+        "forecasts": horizon_forecasts,
+        "recommendation": recommendation,
+        "forecast_model_suite_version": payload.get("forecast_model_suite_version"),
+        "forecast_model_suite_complete": payload.get("forecast_model_suite_complete", False),
         "probability_threshold_met": upward_probability >= UPWARD_PROBABILITY_THRESHOLD,
         "threshold": UPWARD_PROBABILITY_THRESHOLD,
         "probability_note": (
@@ -599,6 +692,7 @@ def _prediction_payload(
         "model_probabilities": {
             "xgboost_upward": xgb_probability,
             "lstm_upward": lstm_probability,
+            "multi_model_next_session_upward": one_day_forecast.get("upward_probability"),
         },
         "ensemble": {
             "used": payload["selection"]["ensemble_used"],
@@ -610,6 +704,49 @@ def _prediction_payload(
         "news_context": "available" if context["news_sentiment"] else "unavailable",
         "sector_context": "available" if context["sector_returns"] else "unavailable",
         "market_context": "available" if context["market_returns"] else "unavailable",
+    }
+
+
+def _evidence_recommendation(
+    forecasts: dict[str, dict[str, Any]],
+    *,
+    technical_indicators: dict[str, float],
+    risk_level: str,
+) -> dict[str, Any]:
+    five_day = forecasts.get("5d", {})
+    thirty_day = forecasts.get("30d", {})
+    if five_day.get("status") != "ready" or thirty_day.get("status") != "ready":
+        return {
+            "label": "NOT RATED",
+            "status": "insufficient_validated_horizons",
+            "reason": "Validated 5- and 30-session forecasts are required for an evidence label.",
+        }
+
+    p5 = five_day["upward_probability"]
+    p30 = thirty_day["upward_probability"]
+    trend_up = (
+        technical_indicators["ema_20_gap_pct"] > 0
+        and technical_indicators["sma_200_gap_pct"] > 0
+    )
+    if p5 <= 0.40 or (p5 < 0.45 and p30 < 0.45):
+        return {
+            "label": "AVOID",
+            "status": "rule_based_evidence_assessment",
+            "reason": "Validated 5- and 30-session probabilities indicate weak upward evidence.",
+        }
+    if p5 >= 0.65 and p30 >= 0.55 and risk_level != "HIGH" and trend_up:
+        return {
+            "label": "BUY BIAS",
+            "status": "rule_based_evidence_assessment",
+            "reason": "5- and 30-session probabilities meet the selected thresholds, the moving-average trend is positive, and risk is not high.",
+        }
+    return {
+        "label": "HOLD",
+        "status": "rule_based_evidence_assessment",
+        "reason": (
+            "The validated probability, moving-average trend, or risk checks do not "
+            "meet the BUY BIAS or AVOID conditions."
+        ),
     }
 
 
@@ -626,7 +763,10 @@ def get_stock_direction_prediction(
         artifact = _latest_artifact(instrument["symbol"], root)
         if artifact is None:
             _, candles, context = _load_market_data(instrument["symbol"])
-            data_status = _data_status(candles)
+            data_status = _data_status(
+                candles,
+                latest_provider_market_time=context.get("latest_provider_market_time"),
+            )
             return {
                 "symbol": instrument["symbol"],
                 "exchange": instrument["exchange"],
@@ -640,7 +780,10 @@ def get_stock_direction_prediction(
             }
         version, payload = artifact
         _, candles, context = _load_market_data(instrument["symbol"])
-        data_status = _data_status(candles)
+        data_status = _data_status(
+            candles,
+            latest_provider_market_time=context.get("latest_provider_market_time"),
+        )
         if data_status["status"] != "ready":
             return {
                 "symbol": instrument["symbol"],
@@ -716,7 +859,11 @@ def train_stock_direction_watchlist(
         symbol = instrument["symbol"]
         try:
             existing = get_stock_direction_prediction(symbol)
-            if existing["status"] == "ready":
+            if (
+                existing["status"] == "ready"
+                and existing.get("forecast_model_suite_version") == FORECAST_MODEL_SUITE_VERSION
+                and existing.get("forecast_model_suite_complete") is True
+            ):
                 record({**existing, "training_action": "existing_model_reused"})
                 continue
             trained = train_stock_direction_model(symbol, lstm_epochs=lstm_epochs)

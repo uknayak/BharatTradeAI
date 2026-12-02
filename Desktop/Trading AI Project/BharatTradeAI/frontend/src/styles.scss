@@ -209,6 +209,9 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7da895; outline-offs
 .ai-pick-risk.risk-high { border-color: #efd9d5; background: #fff6f4; color: #a64e43; }
 .ai-pick-sentiment.sentiment-positive { border-color: #d3e6d6; background: #f3f8f2; color: #4a7950; }
 .ai-pick-sentiment.sentiment-negative { border-color: #efd9d5; background: #fff6f4; color: #a64e43; }
+.ai-pick-action { padding: 4px 6px; border: 1px solid #e1e7e1; color: #738077; font: 8px var(--mono); }.ai-pick-action.action-buy { border-color: #d3e6d6; background: #f3f8f2; color: #4a7950; }.ai-pick-action.action-avoid { border-color: #efd9d5; background: #fff6f4; color: #a64e43; }
+.ai-horizon-forecasts { display: grid; gap: 8px; padding: 12px; border: 1px solid #e8eee8; background: #fbfcfa; }.ai-horizon-forecasts > div:first-child { display: grid; gap: 4px; color: #526357; font-size: 10px; }.ai-horizon-forecasts small { color: #87938a; font-size: 8px; line-height: 1.5; }.ai-horizon-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; padding: 9px 0; border-top: 1px solid #edf0ec; color: #77877c; font: 9px var(--mono); }.ai-horizon-row > strong { color: #405548; }.ai-evidence-action { display: grid; gap: 5px; padding: 12px; border: 1px solid #e8eee8; background: #f9fbf8; color: #526357; font-size: 10px; }.ai-evidence-action span, .ai-evidence-action small { color: #77877c; font-size: 9px; line-height: 1.5; }
+.ai-forecast-stock-label { margin: 4px 0 0; color: #526357; font-size: 10px; font-weight: 600; }
 .ai-pick-date { padding-top: 2px; }
 .ai-pick-detail { min-width: 0; padding: 0; }
 .ai-pick-detail-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 17px 19px; }

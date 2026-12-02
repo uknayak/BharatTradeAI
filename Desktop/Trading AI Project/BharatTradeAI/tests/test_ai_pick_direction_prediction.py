@@ -315,6 +315,72 @@ def test_current_session_daily_candle_requires_post_sync_confirmation():
     )
 
 
+def test_current_incomplete_provider_bar_keeps_last_completed_session_fresh():
+    completed_session = datetime(2026, 11, 27, 3, 45, tzinfo=timezone.utc)
+    current_incomplete_session = datetime(2026, 12, 1, 3, 45, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 1, 6, 48, tzinfo=timezone.utc)
+
+    status = prediction._data_status(
+        [{"candle_time": completed_session}],
+        latest_provider_market_time=current_incomplete_session,
+        now=now,
+    )
+
+    assert status["status"] == "ready"
+    assert status["latest_market_time"] == completed_session.isoformat()
+    assert status["freshness_reference_time"] == current_incomplete_session.isoformat()
+
+
+def test_old_provider_history_remains_stale_even_when_model_candles_exist():
+    old_session = datetime(2026, 11, 20, 3, 45, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 1, 6, 48, tzinfo=timezone.utc)
+
+    status = prediction._data_status(
+        [{"candle_time": old_session}],
+        latest_provider_market_time=old_session,
+        now=now,
+    )
+
+    assert status["status"] == "stale_data"
+
+
+def test_evidence_recommendation_requires_validated_horizons_and_uses_confirmed_defaults():
+    not_rated = prediction._evidence_recommendation(
+        {"5d": {"status": "ready", "upward_probability": 0.8}},
+        technical_indicators={"ema_20_gap_pct": 1.0, "sma_200_gap_pct": 2.0},
+        risk_level="LOW",
+    )
+    buy_bias = prediction._evidence_recommendation(
+        {
+            "5d": {"status": "ready", "upward_probability": 0.66},
+            "30d": {"status": "ready", "upward_probability": 0.56},
+        },
+        technical_indicators={"ema_20_gap_pct": 1.0, "sma_200_gap_pct": 2.0},
+        risk_level="MEDIUM",
+    )
+    hold_for_risk = prediction._evidence_recommendation(
+        {
+            "5d": {"status": "ready", "upward_probability": 0.8},
+            "30d": {"status": "ready", "upward_probability": 0.7},
+        },
+        technical_indicators={"ema_20_gap_pct": 1.0, "sma_200_gap_pct": 2.0},
+        risk_level="HIGH",
+    )
+    avoid = prediction._evidence_recommendation(
+        {
+            "5d": {"status": "ready", "upward_probability": 0.4},
+            "30d": {"status": "ready", "upward_probability": 0.5},
+        },
+        technical_indicators={"ema_20_gap_pct": -1.0, "sma_200_gap_pct": -2.0},
+        risk_level="HIGH",
+    )
+
+    assert not_rated["label"] == "NOT RATED"
+    assert buy_bias["label"] == "BUY BIAS"
+    assert hold_for_risk["label"] == "HOLD"
+    assert avoid["label"] == "AVOID"
+
+
 def test_watchlist_prediction_summary_has_real_model_status_for_each_equity(monkeypatch):
     symbols = [
         row["symbol"]
@@ -354,6 +420,8 @@ def test_watchlist_training_reuses_models_and_reports_each_stock_status(monkeypa
             "exchange": "NSE",
             "status": "ready" if symbol == "RELIANCE" else "not_trained",
             "validation_status": "out_of_sample_evaluated" if symbol == "RELIANCE" else "not_trained",
+            "forecast_model_suite_version": prediction.FORECAST_MODEL_SUITE_VERSION,
+            "forecast_model_suite_complete": symbol == "RELIANCE",
             "upward_probability": 0.61 if symbol == "RELIANCE" else None,
         },
     )

@@ -253,6 +253,12 @@ def build_ai_stock_opportunities(
             "news_sentiment": sentiment,
             "risk_level": risk_level,
         }
+        one_day_forecast = prediction.get("forecasts", {}).get("1d", {})
+        one_day_range = (
+            one_day_forecast.get("expected_price_range")
+            if one_day_forecast.get("status") == "ready"
+            else None
+        )
         eligible.append(
             {
                 "company_name": names.get(symbol, symbol),
@@ -264,8 +270,18 @@ def build_ai_stock_opportunities(
                 "quote_timestamp": quote["timestamp"],
                 "upward_probability": probability,
                 "predicted_direction": prediction["direction"],
-                "expected_price_range": None,
-                "expected_price_range_status": "unsupported_by_direction_only_model",
+                "expected_price_range": one_day_range,
+                "expected_price_range_status": (
+                    "chronologically_calibrated"
+                    if one_day_range is not None
+                    else "not_validated"
+                ),
+                "recommendation": prediction.get("recommendation", {
+                    "label": "NOT RATED",
+                    "status": "insufficient_validated_horizons",
+                    "reason": "Validated 5- and 30-session forecasts are required.",
+                }),
+                "trend_classification": prediction.get("trend_classification"),
                 "news_sentiment": sentiment,
                 "technical_analysis": {
                     "indicators": indicators,
