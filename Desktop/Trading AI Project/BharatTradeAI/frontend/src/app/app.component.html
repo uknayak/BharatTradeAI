@@ -84,7 +84,18 @@
           </article>
         </section>
 
-        <section class="analysis-note"><div class="analysis-mark">!</div><div><strong>Analysis is not connected to the UI yet</strong><p>Technical, options, news, and ML agents exist in the backend, but no analysis HTTP endpoints are currently registered.</p></div><span class="note-tag">API GAP</span></section>
+        <section class="analysis-note">
+          <div class="analysis-mark" aria-hidden="true">✓</div>
+          <div class="analysis-note-copy">
+            <strong>AI Stock Picks and grounded news are available</strong>
+            <p>Review validated stock forecasts in AI Stock Picks, or explore recent headlines and source-backed company news in News Intelligence. Prices and forecasts can be delayed and are not guarantees.</p>
+            <div class="analysis-actions">
+              <button type="button" class="text-button" (click)="setSection('ai-picks')">Explore AI Stock Picks <span>→</span></button>
+              <button type="button" class="text-button" (click)="setSection('news')">Open News Intelligence <span>→</span></button>
+            </div>
+          </div>
+          <span class="note-tag">EVIDENCE FIRST</span>
+        </section>
       }
 
       @if (section() === 'news') {
@@ -343,7 +354,7 @@
               <div><p class="eyebrow">STRICTLY ABOVE {{ aiOpportunityThresholdPercent() }}% · VALIDATED MODELS</p><h2>Next-session opportunities</h2><p class="ai-model-status">{{ aiStockOpportunities()?.notice ?? 'Checking live quotes, model validation, history and FinBERT sentiment.' }}</p></div>
               <label class="ai-opportunity-threshold">Minimum calibrated upward probability
                 <select [value]="aiOpportunityThresholdPercent()" (change)="setAiOpportunityThreshold($any($event.target).value)">
-                  <option value="65">Above 65%</option><option value="70">Above 70%</option><option value="80">Above 80%</option>
+                  <option value="50">Above 50%</option><option value="60">Above 60%</option><option value="65">Above 65%</option><option value="70">Above 70%</option><option value="80">Above 80%</option>
                 </select>
               </label>
               <button type="button" class="secondary-button" [disabled]="aiOpportunitiesLoading()" (click)="loadAiStockOpportunities()"><span [class.spinning]="aiOpportunitiesLoading()">↻</span> {{ aiOpportunitiesLoading() ? 'Screening watchlist' : 'Refresh opportunities' }}</button>
@@ -398,7 +409,19 @@
                   }
                 </div>
               } @else if (!aiOpportunitiesLoading()) {
-                <div class="ai-opportunities-empty" role="status">{{ screening.empty_message }}</div>
+                <div class="ai-opportunities-empty" role="status">
+                  <strong>{{ screening.empty_message }}</strong>
+                  <p>No stocks passed every check. The selected cutoff requires a calibrated probability strictly above {{ screening.threshold * 100 | number:'1.0-0' }}%, plus fresh quotes and validated models. Lowering the threshold does not bypass validation.</p>
+                  @if (aiOpportunityExclusionSummary(); as reasons) {
+                    @if (reasons.length) {
+                      <ul>
+                        @for (reason of reasons; track reason.label) {
+                          <li>{{ reason.count }} · {{ reason.label }}</li>
+                        }
+                      </ul>
+                    }
+                  }
+                </div>
               }
             }
           </section>
@@ -420,7 +443,7 @@
             <div><p class="eyebrow">MARKET DATA · YAHOO FINANCE</p><strong>Live quotes and stored daily OHLCV history</strong><p>Quote refresh: {{ stockQuotes()?.refreshedAt ? (stockQuotes()?.refreshedAt | date:'dd MMM y, HH:mm:ss':'Asia/Kolkata') + ' IST' : 'waiting for provider' }} · daily history refresh is scheduled for weekdays at 16:15 IST.</p></div>
             <div class="ai-news-actions">
               <button type="button" class="secondary-button" [disabled]="stockLoading() || aiPredictionLoading()" (click)="refreshAiStockAnalysis()">↻ Refresh live analysis</button>
-              <button type="button" class="secondary-button" [disabled]="aiHistorySyncing()" (click)="syncAiStockHistory()"><span [class.spinning]="aiHistorySyncing()">↻</span> {{ aiHistorySyncing() ? 'Syncing history' : 'Sync daily history' }}</button>
+              <button type="button" class="secondary-button" [disabled]="aiHistorySyncing() || aiModelTraining() || aiPredictionLoading() || aiOpportunitiesLoading() || stockLoading()" (click)="syncAiStockHistory()"><span [class.spinning]="aiHistorySyncing()">↻</span> {{ aiHistorySyncing() ? 'Syncing history' : 'Sync daily history' }}</button>
             </div>
           </div>
           @if (stockError()) { <div class="notice notice-error" role="alert">{{ stockError() }}</div> }
@@ -436,7 +459,7 @@
               @if (stockQuotes()?.warnings?.length) { <span>{{ stockQuotes()!.warnings.length }} symbol quotes unavailable; those stocks remain listed without a price.</span> }
             </div>
             <div class="ai-news-actions">
-              <button type="button" class="primary-button" [disabled]="aiModelTraining() || aiPredictionLoading() || stockLoading()" (click)="trainAiStockModels()"><span [class.spinning]="aiModelTraining()">↻</span> {{ aiModelTraining() ? 'Training NIFTY 50 models' : 'Train missing NIFTY 50 models' }}</button>
+              <button type="button" class="primary-button" [disabled]="aiModelTraining() || aiPredictionLoading() || aiOpportunitiesLoading() || aiHistorySyncing() || stockLoading()" (click)="trainAiStockModels()"><span [class.spinning]="aiModelTraining()">↻</span> {{ aiModelTraining() ? 'Training NIFTY 50 models' : 'Train missing NIFTY 50 models' }}</button>
               @if (aiModelTraining()) { <span class="ai-model-status" role="status">Training and validating stocks one by one. This may take a while; no probabilities are shown until each model passes.</span> }
               @else { <span class="ai-model-status">New stocks need sufficient stored daily history first. Use “Sync daily history”, then train; stocks with insufficient or stale data stay unvalidated.</span> }
             </div>
@@ -502,7 +525,7 @@
                 <section class="ai-model-panel" aria-label="Validated next-session stock direction">
                   <div class="ai-history-heading">
                     <div><p class="eyebrow">NEXT SESSION · VALIDATED MULTI-MODEL FORECAST</p><h3>Stock direction and price outlook</h3><p class="ai-forecast-stock-label">{{ pick.companyName }} · {{ pick.exchange }}:{{ pick.symbol }}</p></div>
-                    <button type="button" class="secondary-button" [disabled]="aiModelTraining() || aiPredictionLoading()" (click)="trainAiStockModel()">
+                    <button type="button" class="secondary-button" [disabled]="aiModelTraining() || aiPredictionLoading() || aiHistorySyncing() || aiOpportunitiesLoading()" (click)="trainAiStockModel()">
                       <span [class.spinning]="aiModelTraining()">↻</span>
                       {{ aiModelTraining() ? 'Training and backtesting' : 'Train + evaluate model' }}
                     </button>
@@ -523,6 +546,39 @@
                           <span>Model version <strong>{{ prediction.model_version }}</strong></span>
                         </div>
                       </div>
+                      @if (prediction.forecasts; as forecasts) {
+                        <section class="ai-horizon-forecasts" aria-label="Expected price ranges for three forecast periods">
+                          <div class="ai-horizon-heading">
+                            <strong>What price range does the model estimate?</strong>
+                            <small>Approximate closing-price ranges, not guaranteed prices. “Next trading session” means tomorrow when the exchange is open; otherwise it means the next open session.</small>
+                          </div>
+                          @for (horizon of forecastHorizons; track horizon.key) {
+                            @let forecast = forecasts[horizon.key];
+                            <article class="ai-horizon-row">
+                              <strong>{{ horizon.label }}</strong>
+                              @if (forecast.status === 'ready' && forecast.expected_price_range; as priceRange) {
+                                <span>Estimated direction · {{ forecast.direction }} · {{ forecast.upward_probability! * 100 | number:'1.1-1' }}% chance of an up move</span>
+                                <span>Modelled closing price · {{ forecast.expected_price! | currency:'INR':'symbol':'1.2-2' }}</span>
+                                <span>Approximate range · {{ priceRange.low | currency:'INR':'symbol':'1.2-2' }} to {{ priceRange.high | currency:'INR':'symbol':'1.2-2' }}</span>
+                                @if (forecast.range_metrics; as rangeMetrics) {
+                                  <span>Past-test range coverage · {{ rangeMetrics.out_of_sample_coverage * 100 | number:'1.0-0' }}% of {{ rangeMetrics.out_of_sample_sample_count }} test cases fell inside the range. This can be below the 80% target.</span>
+                                } @else { <span>Range method · calibrated historical price changes</span> }
+                              } @else if (forecast.status === 'retraining_required') {
+                                <span class="ai-model-status">Not available from this saved model yet. Click “Train + evaluate model” above to build and validate this price range.</span>
+                              } @else {
+                                <span class="ai-model-status">{{ forecast.message ?? ('This price range is not available yet: ' + forecast.validation_status.replaceAll('_', ' ') + '. Use “Train + evaluate model” to build and validate it.') }}</span>
+                              }
+                            </article>
+                          }
+                        </section>
+                      }
+                      @if (prediction.recommendation; as action) {
+                        <div class="ai-evidence-action">
+                          <strong>Should I buy, hold or avoid? · {{ action.label }}</strong>
+                          <span>{{ action.reason }}</span>
+                          <small>This is the app’s evidence-based screen, not personal financial advice. NOT RATED means the required forecasts are not both validated yet.</small>
+                        </div>
+                      }
                       @if (prediction.metrics?.selected; as metrics) {
                         <div class="ai-model-metrics">
                           <strong>Chronological holdout · {{ metrics.sample_count }} test observations</strong>
@@ -542,37 +598,8 @@
                       @if (prediction.metrics?.walk_forward_xgboost; as walkForward) {
                         <p class="ai-model-status">Expanding-window XGBoost backtest · {{ walkForward.sample_count }} observations · F1 {{ walkForward.f1 | number:'1.2-2' }} · Brier {{ walkForward.brier_score | number:'1.3-3' }}. Ensemble selected by a separate chronological validation window: {{ prediction.ensemble?.used ? 'yes' : 'no; best individual model retained' }}.</p>
                       }
-                      @if (prediction.forecasts; as forecasts) {
-                        <section class="ai-horizon-forecasts" aria-label="Validated multi-horizon forecasts">
-                          <div><strong>Future price outlook</strong><small>Modelled close range · nominal 80% interval; actual test coverage is shown per horizon.</small></div>
-                          @for (horizon of forecastHorizons; track horizon.key) {
-                            @let forecast = forecasts[horizon.key];
-                            <article class="ai-horizon-row">
-                              <strong>{{ horizon.label }}</strong>
-                              @if (forecast.status === 'ready' && forecast.expected_price_range; as priceRange) {
-                                <span>{{ forecast.direction }} · {{ forecast.upward_probability! * 100 | number:'1.1-1' }}% upward probability</span>
-                                <span>Expected {{ forecast.expected_price! | currency:'INR':'symbol':'1.2-2' }}</span>
-                                <span>Range {{ priceRange.low | currency:'INR':'symbol':'1.2-2' }} – {{ priceRange.high | currency:'INR':'symbol':'1.2-2' }}</span>
-                                <span>Direction models: XGBoost, Random Forest, LightGBM, LSTM, GRU</span>
-                                @if (forecast.range_metrics; as rangeMetrics) {
-                                  <span>Range test coverage {{ rangeMetrics.out_of_sample_coverage * 100 | number:'1.0-0' }}% · {{ rangeMetrics.out_of_sample_sample_count }} observations</span>
-                                } @else { <span>Price-band method: calibrated historical residual interval</span> }
-                              } @else {
-                                <span class="ai-model-status">{{ forecast.message ?? ('Forecast status: ' + forecast.validation_status.replaceAll('_', ' ')) }}</span>
-                              }
-                            </article>
-                          }
-                        </section>
-                      }
-                      @if (prediction.recommendation; as action) {
-                        <div class="ai-evidence-action">
-                          <strong>Evidence assessment · {{ action.label }}</strong>
-                          <span>{{ action.reason }}</span>
-                          <small>Rule-based screening, not personal financial advice. NOT RATED means required horizons did not pass validation.</small>
-                        </div>
-                      }
                       @if (prediction.forecast_model_suite_complete === false) {
-                        <p class="ai-model-status">This saved model does not yet have all three validated forecast horizons. Run “Train + evaluate model” to build or refresh the forecast suite.</p>
+                        <p class="ai-model-status">Some or all price ranges are not available because this saved model needs the forecast suite. Select “Train + evaluate model” above; the app will show ranges only after they pass chronological validation.</p>
                       }
                       <p class="ai-model-status">{{ prediction.probability_note }}</p>
                       <p class="ai-model-status">Model daily-bar input through {{ prediction.last_market_time ? (prediction.last_market_time | date:'dd MMM y, HH:mm':'Asia/Kolkata') + ' IST' : 'unknown time' }}; current quote time {{ selectedQuote?.timestamp ? (selectedQuote?.timestamp | date:'dd MMM y, HH:mm':'Asia/Kolkata') + ' IST' : 'unavailable' }}. The intraday quote is displayed as context, not inserted into the daily-bar model. FinBERT news context: {{ prediction.news_context ?? 'unavailable' }}; market context: {{ prediction.market_context ?? 'unavailable' }}; sector context: {{ prediction.sector_context ?? 'unavailable' }}.

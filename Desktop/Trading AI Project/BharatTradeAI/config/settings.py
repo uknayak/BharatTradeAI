@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     rag_vector_store_path: Path = BASE_DIR / ".data" / "rag" / "chroma"
 
     secret_key: str = "change-me-in-production"
+    commercial_data_rights_confirmed: bool = False
 
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
@@ -56,3 +57,37 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+AUTHENTICATION_INTEGRATION_READY = False
+DEFAULT_SECRET_KEY = "change-me-in-production"
+DEFAULT_DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/bharattradeai"
+
+
+def production_configuration_errors(config: Settings = settings) -> list[str]:
+    if config.environment.strip().casefold() not in {"prod", "production"}:
+        return []
+
+    errors = []
+    if not AUTHENTICATION_INTEGRATION_READY:
+        errors.append("application authentication and per-user authorization are not implemented")
+    if not config.commercial_data_rights_confirmed:
+        errors.append("commercial market/news data rights have not been confirmed")
+    if (
+        config.secret_key == DEFAULT_SECRET_KEY
+        or len(config.secret_key) < 32
+    ):
+        errors.append("SECRET_KEY must be replaced with a unique value of at least 32 characters")
+    if not config.database_url.casefold().startswith(("postgresql://", "postgresql+")):
+        errors.append("DATABASE_URL must use PostgreSQL in production")
+    elif config.database_url == DEFAULT_DATABASE_URL:
+        errors.append("DATABASE_URL must not use the development default credentials")
+    return errors
+
+
+def validate_production_configuration(config: Settings = settings) -> None:
+    errors = production_configuration_errors(config)
+    if errors:
+        raise RuntimeError(
+            "Production startup blocked: " + "; ".join(errors) + "."
+        )

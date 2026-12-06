@@ -20,7 +20,7 @@ from app.services.market.live_quotes import (
 )
 
 MARKET_TIMEZONE = ZoneInfo("Asia/Kolkata")
-SUPPORTED_THRESHOLD_PERCENTS = (65, 70, 80)
+SUPPORTED_THRESHOLD_PERCENTS = (50, 60, 65, 70, 80)
 MAX_QUOTE_AGE = timedelta(minutes=15)
 MAX_DAILY_BAR_AGE = timedelta(days=4)
 NO_OPPORTUNITIES_MESSAGE = "No high-confidence opportunities found for the next trading day."

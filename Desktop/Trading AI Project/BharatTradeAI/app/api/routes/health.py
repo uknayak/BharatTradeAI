@@ -2,7 +2,8 @@ from fastapi import APIRouter
 from sqlalchemy import text
 
 from app.core.redis_client import check_redis
-from app.db.database import SessionLocal
+from app.db.database import SessionLocal, database_backend
+from config.settings import settings
 
 router = APIRouter(prefix="/api/v1", tags=["health"])
 
@@ -11,8 +12,8 @@ router = APIRouter(prefix="/api/v1", tags=["health"])
 def health_check() -> dict:
     return {
         "status": "ok",
-        "service": "BharatTradeAI",
-        "environment": "development",
+        "service": settings.app_name,
+        "environment": settings.environment,
     }
 
 
@@ -22,10 +23,12 @@ def readiness_check() -> dict:
     redis_status = {"status": "pending", "detail": "not checked"}
 
     try:
-        db = SessionLocal()
-        db.execute(text("SELECT 1"))
-        db_status = {"status": "connected", "detail": "postgresql ping successful"}
-        db.close()
+        with SessionLocal() as db:
+            db.execute(text("SELECT 1"))
+        db_status = {
+            "status": "connected",
+            "detail": f"{database_backend} connection successful",
+        }
     except Exception as exc:  # pragma: no cover
         db_status = {"status": "unavailable", "detail": str(exc)}
 
@@ -33,7 +36,10 @@ def readiness_check() -> dict:
 
     if db_status["status"] == "connected" and redis_status["status"] == "connected":
         overall = "ready"
-    elif db_status["status"] == "unavailable" or redis_status["status"] == "unavailable":
+    elif db_status["status"] in {"unavailable", "error"} or redis_status["status"] in {
+        "unavailable",
+        "error",
+    }:
         overall = "degraded"
     else:
         overall = "starting"
@@ -43,6 +49,9 @@ def readiness_check() -> dict:
         "checks": {
             "database": db_status,
             "redis": redis_status,
-            "market_data": {"status": "pending", "detail": "not configured yet"},
+            "market_data": {
+                "status": "not_checked",
+                "detail": "External market providers are checked by feature requests, not by readiness probes.",
+            },
         },
     }

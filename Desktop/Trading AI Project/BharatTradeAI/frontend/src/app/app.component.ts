@@ -139,11 +139,11 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly aiStockOpportunities = signal<AiStockOpportunitiesResponse | null>(null);
   readonly aiOpportunitiesLoading = signal(false);
   readonly aiOpportunitiesError = signal('');
-  readonly aiOpportunityThresholdPercent = signal<65 | 70 | 80>(80);
+  readonly aiOpportunityThresholdPercent = signal<50 | 60 | 65 | 70 | 80>(80);
   readonly forecastHorizons = [
     { key: '1d', label: 'Next trading session' },
-    { key: '5d', label: 'Next 5 trading sessions' },
-    { key: '30d', label: 'Next 30 trading sessions' }
+    { key: '5d', label: 'Next 5 trading days' },
+    { key: '30d', label: 'Next 30 trading days' }
   ] as const;
   readonly aiModelTraining = signal(false);
   readonly aiModelTrainingNotice = signal('');
@@ -422,9 +422,41 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
+  aiOpportunityExclusionSummary(): { label: string; count: number }[] {
+    const screening = this.aiStockOpportunities();
+    if (!screening) return [];
+
+    const thresholdPercent = Math.round(screening.threshold * 100);
+    const labels: Record<string, string> = {
+      model_not_validated: 'No calibrated, out-of-sample validated model',
+      [`below_strict_${thresholdPercent}_percent_threshold`]: `Probability did not exceed ${thresholdPercent}%`,
+      daily_history_stale_or_invalid: 'Daily history is stale or invalid',
+      live_quote_stale_or_incomplete: 'Live quote is stale or incomplete',
+      technical_history_incomplete: 'Technical history is incomplete'
+    };
+    const modelStatusLabels: Record<string, string> = {
+      not_trained: 'Model has not been trained and validated',
+      stale_data: 'Daily market history is stale',
+      insufficient_data: 'Daily market history is insufficient or unavailable',
+      unavailable: 'Model service is unavailable'
+    };
+    const statusesBySymbol = new Map(
+      screening.model_statuses.map(prediction => [prediction.symbol, prediction.status])
+    );
+    const counts = new Map<string, number>();
+    for (const exclusion of screening.exclusion_reasons) {
+      const label = exclusion.reason === 'model_not_validated'
+        ? modelStatusLabels[statusesBySymbol.get(exclusion.symbol) ?? ''] ?? labels[exclusion.reason]
+        : labels[exclusion.reason] ?? 'Other validation checks';
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+
+    return Array.from(counts, ([label, count]) => ({ label, count }));
+  }
+
   setAiOpportunityThreshold(value: string): void {
     const threshold = Number(value);
-    if (threshold === 65 || threshold === 70 || threshold === 80) {
+    if (threshold === 50 || threshold === 60 || threshold === 65 || threshold === 70 || threshold === 80) {
       this.aiOpportunityThresholdPercent.set(threshold);
       this.aiStockOpportunities.set(null);
       void this.loadAiStockOpportunities();
@@ -453,6 +485,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   async trainAiStockModel(): Promise<void> {
+    if (this.aiHistorySyncing()) return;
     const pick = this.selectedAiStockPick;
     if (!pick || this.aiModelTraining()) return;
     this.aiPredictionRequestId += 1;
@@ -477,7 +510,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   async trainAiStockModels(): Promise<void> {
-    if (this.aiModelTraining()) return;
+    if (this.aiModelTraining() || this.aiHistorySyncing()) return;
     this.aiPredictionRequestId += 1;
     this.aiPredictionLoading.set(false);
     this.aiModelTraining.set(true);
@@ -617,10 +650,17 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   async syncAiStockHistory(): Promise<void> {
-    if (this.aiHistorySyncing()) return;
+    if (
+      this.aiHistorySyncing()
+      || this.aiModelTraining()
+      || this.aiPredictionLoading()
+      || this.aiOpportunitiesLoading()
+      || this.stockLoading()
+    ) return;
     this.aiHistorySyncing.set(true);
     this.aiHistoryError.set('');
     this.aiHistoryNotice.set('');
+    this.aiModelTrainingNotice.set('');
     try {
       const result = await this.api.syncStockHistory();
       this.aiHistoryNotice.set(result.status === 'ok'
@@ -629,10 +669,14 @@ export class AppComponent implements OnInit, OnDestroy {
       const selectedSymbol = this.selectedAiStockPick?.symbol;
       const refreshes: Promise<unknown>[] = [
         this.loadStockQuotes(),
+        this.loadAiStockPredictions(),
         this.loadAiStockOpportunities()
       ];
       if (selectedSymbol) refreshes.push(this.loadAiStockHistory(selectedSymbol));
       await Promise.all(refreshes);
+      this.aiModelTrainingNotice.set(
+        'History was refreshed and model statuses were rechecked. This sync does not train models automatically.'
+      );
     } catch (error: unknown) {
       if (error instanceof HttpErrorResponse && typeof error.error?.detail === 'string') {
         this.aiHistoryError.set(error.error.detail);
@@ -705,7 +749,9 @@ export class AppComponent implements OnInit, OnDestroy {
         }
         if (this.selectedStockSymbol()) void this.loadStockChart();
       }
-      if (this.section() === 'ai-picks') void this.loadAiStockOpportunities();
+      if (this.section() === 'ai-picks' && !this.aiHistorySyncing()) {
+        void this.loadAiStockOpportunities();
+      }
       if (this.section() === 'ai-picks' && !this.selectedAiPickId() && this.aiStockPicks.length) {
         this.selectedAiPickId.set(this.aiStockPicks[0].id);
         this.refreshSelectedAiPickHistory();

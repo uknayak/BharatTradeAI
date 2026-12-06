@@ -119,6 +119,8 @@ def test_opportunity_selection_requires_fresh_validated_probability_over_80(monk
 @pytest.mark.parametrize(
     ("threshold_percent", "expected_symbols"),
     [
+        (50, ["A", "B", "C", "D", "E", "F"]),
+        (60, ["A", "B", "C", "D", "E", "F"]),
         (65, ["A", "B", "C", "D", "E"]),
         (70, ["A", "B", "C"]),
         (80, ["A"]),
@@ -134,6 +136,7 @@ def test_opportunity_selection_applies_strict_threshold_and_probability_order(
         _prediction("D", 0.70),
         _prediction("E", 0.66),
         _prediction("F", 0.65),
+        _prediction("G", 0.50),
     ]
     monkeypatch.setattr(selection, "fetch_live_quotes", lambda: {
         "status": "ok",
@@ -392,7 +395,8 @@ def test_ai_stock_quotes_api_uses_expanded_universe(monkeypatch):
     assert response.json() == expected
 
 
-def test_opportunities_api_accepts_only_supported_thresholds(monkeypatch):
+@pytest.mark.parametrize("threshold_percent", [50, 60, 65, 70, 80])
+def test_opportunities_api_accepts_only_supported_thresholds(monkeypatch, threshold_percent):
     from app.api.routes import ai_stock_picks
 
     calls = []
@@ -407,11 +411,13 @@ def test_opportunities_api_accepts_only_supported_thresholds(monkeypatch):
     )
     client = TestClient(app)
 
-    response = client.get("/api/v1/ai-stock-picks/opportunities?threshold_percent=70")
+    response = client.get(
+        f"/api/v1/ai-stock-picks/opportunities?threshold_percent={threshold_percent}"
+    )
     invalid_response = client.get("/api/v1/ai-stock-picks/opportunities?threshold_percent=75")
 
     assert response.status_code == 200
-    assert calls == [{"include_explanations": False, "threshold_percent": 70}]
+    assert calls == [{"include_explanations": False, "threshold_percent": threshold_percent}]
     assert invalid_response.status_code == 422
 
 

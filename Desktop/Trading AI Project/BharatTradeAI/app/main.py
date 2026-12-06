@@ -16,6 +16,7 @@ from app.api.routes.news import router as news_router
 from app.api.routes.stocks import router as stocks_router
 from app.db.init_db import init_db
 from app.services.market.historical_data import sync_daily_history
+from config.settings import settings, validate_production_configuration
 
 logger = logging.getLogger(__name__)
 MARKET_TIMEZONE = ZoneInfo("Asia/Kolkata")
@@ -49,7 +50,12 @@ async def _market_history_scheduler() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
-    init_db()
+    validate_production_configuration()
+    database_status = init_db()
+    if database_status["status"] != "initialized":
+        raise RuntimeError(
+            "Application startup failed because database initialization did not complete."
+        )
     task = asyncio.create_task(_market_history_scheduler())
     try:
         yield
@@ -62,7 +68,7 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
 
 
 app = FastAPI(
-    title="BharatTradeAI",
+    title=settings.app_name,
     description="Indian market intelligence and alert platform",
     version="0.1.0",
     lifespan=lifespan,

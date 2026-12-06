@@ -28,6 +28,7 @@ from app.services.ai_picks.prediction import (
 )
 from app.services.ai_picks.rag import NewsRagUnavailable, answer_company_news_question
 from app.services.ai_picks.selection import (
+    SUPPORTED_THRESHOLD_PERCENTS,
     build_ai_stock_opportunities,
     queue_opportunity_explanations,
     run_opportunity_explanations,
@@ -229,13 +230,16 @@ def stock_pick_quotes() -> dict:
 @router.get("/opportunities")
 def stock_pick_opportunities(
     background_tasks: BackgroundTasks,
-    threshold_percent: int = Query(default=80, ge=65, le=80),
+    threshold_percent: int = Query(default=80, ge=50, le=80),
 ) -> dict:
     """Return fresh, validated model picks above the selected probability threshold."""
-    if threshold_percent not in (65, 70, 80):
+    if threshold_percent not in SUPPORTED_THRESHOLD_PERCENTS:
         raise HTTPException(
             status_code=422,
-            detail="Threshold must be 65, 70, or 80 percent.",
+            detail=(
+                "Threshold must be one of "
+                f"{', '.join(str(value) for value in SUPPORTED_THRESHOLD_PERCENTS)} percent."
+            ),
         )
     response = build_ai_stock_opportunities(
         include_explanations=False,

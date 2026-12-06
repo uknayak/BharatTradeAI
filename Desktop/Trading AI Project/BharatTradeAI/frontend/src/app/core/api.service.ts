@@ -694,7 +694,7 @@ export class ApiService {
     ));
   }
 
-  getAiStockOpportunities(thresholdPercent: 65 | 70 | 80 = 80): Promise<AiStockOpportunitiesResponse> {
+  getAiStockOpportunities(thresholdPercent: 50 | 60 | 65 | 70 | 80 = 80): Promise<AiStockOpportunitiesResponse> {
     return firstValueFrom(this.http.get<AiStockOpportunitiesResponse>(
       '/api/v1/ai-stock-picks/opportunities',
       { params: { threshold_percent: thresholdPercent } }
