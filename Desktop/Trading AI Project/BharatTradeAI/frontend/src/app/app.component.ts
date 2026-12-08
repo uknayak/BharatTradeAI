@@ -215,7 +215,6 @@ export class AppComponent implements OnInit, OnDestroy {
       this.stopGemmaExplanationRefresh();
     }
     if (section === 'ai-picks') {
-      void this.loadAiStockPredictions();
       void this.loadAiStockOpportunities();
       this.refreshSelectedAiPickHistory();
       if (!this.aiPickSentiment() && !this.aiPickSentimentLoading()) {
@@ -454,6 +453,12 @@ export class AppComponent implements OnInit, OnDestroy {
     return Array.from(counts, ([label, count]) => ({ label, count }));
   }
 
+  aiOpportunityNeedsHistorySync(): boolean {
+    return this.aiStockOpportunities()?.model_statuses.some(
+      prediction => prediction.status === 'stale_data'
+    ) ?? false;
+  }
+
   setAiOpportunityThreshold(value: string): void {
     const threshold = Number(value);
     if (threshold === 50 || threshold === 60 || threshold === 65 || threshold === 70 || threshold === 80) {
@@ -669,7 +674,6 @@ export class AppComponent implements OnInit, OnDestroy {
       const selectedSymbol = this.selectedAiStockPick?.symbol;
       const refreshes: Promise<unknown>[] = [
         this.loadStockQuotes(),
-        this.loadAiStockPredictions(),
         this.loadAiStockOpportunities()
       ];
       if (selectedSymbol) refreshes.push(this.loadAiStockHistory(selectedSymbol));

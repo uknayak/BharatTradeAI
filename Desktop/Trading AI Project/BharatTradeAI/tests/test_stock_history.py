@@ -68,6 +68,41 @@ def test_history_scheduler_uses_weekday_after_close():
     assert _next_history_sync(now) == datetime(2026, 11, 9, 16, 15, tzinfo=MARKET_TIMEZONE)
 
 
+def test_daily_history_sync_is_stale_when_watchlist_sync_is_missing_or_old(monkeypatch):
+    sessions = _isolated_sessions(monkeypatch)
+    instruments = historical_data.WATCHLIST[:2]
+    monkeypatch.setattr(historical_data, "WATCHLIST", instruments)
+    now = datetime(2026, 12, 8, 10, 0, tzinfo=timezone.utc)
+
+    assert historical_data.daily_history_sync_is_stale(now=now)
+
+    db = sessions()
+    for instrument in instruments:
+        db.add(
+            historical_data.MarketDataSync(
+                symbol=instrument["symbol"],
+                exchange=instrument["exchange"],
+                timeframe="1d",
+                source="Yahoo Finance",
+                status="ok",
+                last_synced_at=now - timedelta(hours=25),
+            )
+        )
+    db.commit()
+    db.close()
+
+    assert historical_data.daily_history_sync_is_stale(now=now)
+
+    db = sessions()
+    db.query(historical_data.MarketDataSync).update(
+        {historical_data.MarketDataSync.last_synced_at: now - timedelta(hours=23)}
+    )
+    db.commit()
+    db.close()
+
+    assert not historical_data.daily_history_sync_is_stale(now=now)
+
+
 def test_history_sync_upserts_bars_and_returns_previous_close(monkeypatch):
     sessions = _isolated_sessions(monkeypatch)
     instrument = historical_data.WATCHLIST[0]

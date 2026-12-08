@@ -430,11 +430,12 @@
                     </article>
                   }
                 </div>
-              } @else if (!aiOpportunitiesLoading()) {
+              } @else {
                 <div class="ai-opportunities-empty" role="status">
                   <span class="ai-empty-mark" aria-hidden="true">⌁</span>
                   <strong>{{ screening.empty_message }}</strong>
                   <p>No stocks passed every check. This cutoff requires a calibrated probability strictly above {{ screening.threshold * 100 | number:'1.0-0' }}%, along with fresh quotes and validated models.</p>
+                  @if (aiOpportunitiesLoading()) { <p>Refreshing the screen; the exclusion details below are from the last completed check.</p> }
                   @if (aiOpportunityExclusionSummary(); as reasons) {
                     @if (reasons.length) {
                       <ul>
@@ -443,6 +444,12 @@
                         }
                       </ul>
                     }
+                  }
+                  @if (aiOpportunityNeedsHistorySync()) {
+                    <p>Daily history is stale for one or more stocks. Refresh it before expecting new probabilities; stale models are intentionally not used.</p>
+                    <button type="button" class="secondary-button" [disabled]="aiHistorySyncing() || aiOpportunitiesLoading()" (click)="syncAiStockHistory()">
+                      {{ aiHistorySyncing() ? 'Refreshing daily history' : 'Refresh daily history now' }}
+                    </button>
                   }
                 </div>
               }

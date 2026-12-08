@@ -22,6 +22,7 @@ HISTORY_RANGE = "5y"
 INTRADAY_RANGES = {"1m": "1d", "5m": "5d", "15m": "1mo"}
 INTRADAY_CACHE_TTL_SECONDS = 60
 SYNC_COOLDOWN = timedelta(minutes=15)
+STARTUP_SYNC_STALE_AFTER = timedelta(hours=24)
 _sync_lock = threading.Lock()
 _intraday_cache: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
 _intraday_cache_lock = threading.Lock()
@@ -33,6 +34,36 @@ class SyncCooldownError(Exception):
 
 class SyncInProgressError(Exception):
     """Raised when a history sync is already running."""
+
+
+def daily_history_sync_is_stale(*, now: datetime | None = None) -> bool:
+    """Return whether the successful watchlist history sync is missing or stale."""
+    current_time = now or datetime.now(timezone.utc)
+    if current_time.tzinfo is None:
+        raise ValueError("The history sync check time must include a timezone.")
+
+    db = SessionLocal()
+    try:
+        successful_syncs = (
+            db.query(MarketDataSync.last_synced_at)
+            .filter(
+                MarketDataSync.symbol.in_([instrument["symbol"] for instrument in WATCHLIST]),
+                MarketDataSync.timeframe == TIMEFRAME,
+                MarketDataSync.status == "ok",
+            )
+            .all()
+        )
+    finally:
+        db.close()
+
+    required_sync_count = max(1, (len(WATCHLIST) * 9 + 9) // 10)
+    if len(successful_syncs) < required_sync_count:
+        return True
+
+    last_synced_at = min(row[0] for row in successful_syncs)
+    if last_synced_at.tzinfo is None:
+        last_synced_at = last_synced_at.replace(tzinfo=timezone.utc)
+    return current_time.astimezone(timezone.utc) - last_synced_at > STARTUP_SYNC_STALE_AFTER
 
 
 def _instrument(symbol: str) -> dict[str, str] | None:

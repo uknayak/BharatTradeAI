@@ -15,7 +15,7 @@ from app.api.routes.market import router as market_router
 from app.api.routes.news import router as news_router
 from app.api.routes.stocks import router as stocks_router
 from app.db.init_db import init_db
-from app.services.market.historical_data import sync_daily_history
+from app.services.market.historical_data import daily_history_sync_is_stale, sync_daily_history
 from config.settings import settings, validate_production_configuration
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,17 @@ def _next_history_sync(now: datetime) -> datetime:
 
 
 async def _market_history_scheduler() -> None:
+    try:
+        if await asyncio.to_thread(daily_history_sync_is_stale):
+            result = await asyncio.to_thread(sync_daily_history)
+            if result["warnings"]:
+                logger.warning(
+                    "Startup Yahoo market history sync completed with warnings: %s",
+                    "; ".join(result["warnings"]),
+                )
+    except Exception:
+        logger.exception("Startup Yahoo daily market history sync failed.")
+
     while True:
         now = datetime.now(MARKET_TIMEZONE)
         target = _next_history_sync(now)
