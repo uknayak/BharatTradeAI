@@ -182,7 +182,7 @@ def test_future_provider_quote_timestamp_is_not_exposed_as_market_time(monkeypat
     from app.services.market import live_quotes
 
     now = datetime(2026, 11, 6, 10, tzinfo=timezone.utc)
-    future_timestamp = int((now + timedelta(minutes=5)).timestamp())
+    future_timestamp = int((now + timedelta(minutes=6)).timestamp())
 
     monkeypatch.setattr(
         live_quotes,
@@ -195,7 +195,7 @@ def test_future_provider_quote_timestamp_is_not_exposed_as_market_time(monkeypat
     assert quote["timestamp"] is None
     assert quote["lastPrice"] == 100
     assert quote["changePct"] == pytest.approx(10 / 90 * 100)
-    assert quote["providerTimestamp"] == "2026-11-06T10:05:00+00:00"
+    assert quote["providerTimestamp"] == "2026-11-06T10:06:00+00:00"
     assert quote["timestampStatus"] == "future_timestamp"
     assert "ahead" in quote["timestampWarning"]
 
@@ -205,7 +205,7 @@ def test_slight_provider_clock_skew_keeps_quote_and_clamps_display_time(monkeypa
     from app.services.market import live_quotes
 
     now = datetime(2026, 11, 6, 10, tzinfo=timezone.utc)
-    provider_time = int((now + timedelta(seconds=30)).timestamp())
+    provider_time = int((now + timedelta(minutes=4)).timestamp())
     monkeypatch.setattr(
         live_quotes,
         "_fetch_chart_result",
@@ -217,7 +217,7 @@ def test_slight_provider_clock_skew_keeps_quote_and_clamps_display_time(monkeypa
     assert quote["lastPrice"] == 100
     assert quote["changePct"] == pytest.approx(10 / 90 * 100)
     assert quote["timestamp"] == now.isoformat()
-    assert quote["providerTimestamp"] == "2026-11-06T10:00:30+00:00"
+    assert quote["providerTimestamp"] == "2026-11-06T10:04:00+00:00"
     assert quote["timestampStatus"] == "clock_skew"
     assert "server time" in quote["timestampWarning"]
 

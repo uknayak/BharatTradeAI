@@ -349,74 +349,97 @@
             <div><strong>Market quote snapshots · validated prediction only</strong><p>Stock quotes refresh from Yahoo Finance every 60 seconds; company news and FinBERT sentiment are fetched from the configured news provider on request. Direction probabilities appear only for a trained, calibrated model with fresh history and out-of-sample evaluation. Without one, this dashboard shows the latest available snapshot and model status, never a placeholder probability. Data may be delayed; not investment advice.</p></div>
           </div>
 
-          <section class="ai-opportunities panel" aria-label="Validated high-confidence opportunities">
-            <div class="ai-history-heading">
-              <div><p class="eyebrow">STRICTLY ABOVE {{ aiOpportunityThresholdPercent() }}% · VALIDATED MODELS</p><h2>Next-session opportunities</h2><p class="ai-model-status">{{ aiStockOpportunities()?.notice ?? 'Checking live quotes, model validation, history and FinBERT sentiment.' }}</p></div>
-              <label class="ai-opportunity-threshold">Minimum calibrated upward probability
-                <select [value]="aiOpportunityThresholdPercent()" (change)="setAiOpportunityThreshold($any($event.target).value)">
-                  <option value="50">Above 50%</option><option value="60">Above 60%</option><option value="65">Above 65%</option><option value="70">Above 70%</option><option value="80">Above 80%</option>
-                </select>
-              </label>
-              <button type="button" class="secondary-button" [disabled]="aiOpportunitiesLoading()" (click)="loadAiStockOpportunities()"><span [class.spinning]="aiOpportunitiesLoading()">↻</span> {{ aiOpportunitiesLoading() ? 'Screening watchlist' : 'Refresh opportunities' }}</button>
+          <section class="ai-opportunities panel" aria-label="Validated next-session opportunities">
+            <div class="ai-opportunities-header">
+              <div class="ai-opportunities-title">
+                <p class="eyebrow"><span class="ai-screening-indicator"></span> MODEL-SCREENED · STRICTLY ABOVE {{ aiOpportunityThresholdPercent() }}%</p>
+                <h2>Next-session opportunities</h2>
+                <p class="ai-opportunities-description">{{ aiStockOpportunities()?.notice ?? 'Checking live quotes, model validation, history and FinBERT sentiment.' }}</p>
+              </div>
+              <div class="ai-opportunities-controls">
+                <label class="ai-opportunity-threshold">Minimum upward probability
+                  <select [value]="aiOpportunityThresholdPercent()" (change)="setAiOpportunityThreshold($any($event.target).value)">
+                    <option value="50">Above 50%</option><option value="60">Above 60%</option><option value="65">Above 65%</option><option value="70">Above 70%</option><option value="80">Above 80%</option>
+                  </select>
+                </label>
+                <button type="button" class="secondary-button" [disabled]="aiOpportunitiesLoading()" (click)="loadAiStockOpportunities()"><span class="ai-refresh-icon" [class.spinning]="aiOpportunitiesLoading()">↻</span> {{ aiOpportunitiesLoading() ? 'Screening watchlist' : 'Refresh opportunities' }}</button>
+              </div>
             </div>
             @if (aiOpportunitiesError()) { <div class="notice notice-error" role="alert">{{ aiOpportunitiesError() }}</div> }
-            @if (aiOpportunitiesLoading() && !aiStockOpportunities()) { <div class="empty-state">Checking only fresh quotes and validated predictions…</div> }
+            @if (aiOpportunitiesLoading() && !aiStockOpportunities()) { <div class="ai-opportunities-loading" role="status"><span class="ai-loading-orbit" aria-hidden="true"></span><strong>Screening the watchlist</strong><span>Checking fresh quotes, validated models and complete market history.</span></div> }
             @if (aiStockOpportunities(); as screening) {
-              <div class="market-freshness-line">
-                <span>Screened {{ screening.evaluated_count }} symbols · {{ screening.excluded_count }} excluded</span>
-                <span>Last screening {{ screening.generated_at | date:'dd MMM y, HH:mm:ss':'Asia/Kolkata' }} IST</span>
-                <span>Strict threshold {{ screening.threshold_comparison }} {{ screening.threshold * 100 | number:'1.0-0' }}%</span>
-                <span>Daily-bar inputs are separate from intraday quotes</span>
+              <div class="ai-screening-stats" aria-label="Screening summary">
+                <div><span>Stocks screened</span><strong>{{ screening.evaluated_count }}</strong><small>in the tracked universe</small></div>
+                <div><span>Opportunities</span><strong class="ai-screening-qualified">{{ screening.opportunities.length }}</strong><small>passed every check</small></div>
+                <div><span>Probability cutoff</span><strong>&gt; {{ screening.threshold * 100 | number:'1.0-0' }}%</strong><small>strictly greater · calibrated</small></div>
+                <div><span>Last screened</span><strong>{{ screening.generated_at | date:'HH:mm:ss':'Asia/Kolkata' }} IST</strong><small>{{ screening.generated_at | date:'dd MMM y':'Asia/Kolkata' }}</small></div>
               </div>
+              <p class="ai-screening-note"><span aria-hidden="true">i</span> Daily-bar model inputs are separate from intraday quotes. Probabilities are estimates, not guarantees.</p>
               @if (screening.opportunities.length) {
                 <div class="ai-opportunity-list">
                   @for (opportunity of screening.opportunities; track opportunity.symbol) {
                     <article class="ai-opportunity-card">
-                      <div class="ai-opportunity-heading">
-                        <div><strong>{{ opportunity.company_name }}</strong><span>{{ opportunity.exchange }}:{{ opportunity.symbol }} · target session {{ opportunity.next_trading_day | date:'dd MMM y':'Asia/Kolkata' }}*</span></div>
-                        <div class="ai-opportunity-probability">{{ opportunity.upward_probability * 100 | number:'1.1-1' }}%<small>calibrated upward</small></div>
+                      <div class="ai-opportunity-card-heading">
+                        <div class="ai-opportunity-company">
+                          <span class="ai-opportunity-symbol">{{ opportunity.exchange }}:{{ opportunity.symbol }}</span>
+                          <h3>{{ opportunity.company_name }}</h3>
+                          <p>Target session · {{ opportunity.next_trading_day | date:'EEE, dd MMM y':'Asia/Kolkata' }}*</p>
+                        </div>
+                        <div class="ai-opportunity-score">
+                          <span>Chance of an upward close</span>
+                          <strong>{{ opportunity.upward_probability * 100 | number:'1.1-1' }}%</strong>
+                          <small>calibrated model probability</small>
+                        </div>
                       </div>
-                      <div class="ai-opportunity-facts">
-                        <span>{{ opportunity.quote_source }} snapshot price <strong>{{ opportunity.current_price | currency:'INR':'symbol':'1.2-2' }}</strong></span>
-                        <span>Quote time <strong>{{ opportunity.quote_timestamp | date:'dd MMM y, HH:mm:ss':'Asia/Kolkata' }} IST</strong></span>
-                        <span>Daily change <strong [class.stock-up]="opportunity.daily_change_pct >= 0" [class.stock-down]="opportunity.daily_change_pct < 0">{{ opportunity.daily_change_pct > 0 ? '+' : '' }}{{ opportunity.daily_change_pct | number:'1.2-2' }}%</strong></span>
-                        <span>Trend <strong>{{ opportunity.trend_classification ?? opportunity.predicted_direction }}</strong></span>
-                        <span>Evidence assessment <strong>{{ opportunity.recommendation?.label ?? 'NOT RATED' }}</strong></span>
-                        <span>Model validation <strong>Chronological out-of-sample evaluated · calibrated</strong></span>
-                        <span>Risk <strong>{{ opportunity.risk_classification.level }} · {{ opportunity.risk_classification.summary }}</strong></span>
-                        <span>FinBERT news <strong>{{ opportunity.news_sentiment.label }} · {{ opportunity.news_sentiment.analyzed_article_count }}/{{ opportunity.news_sentiment.article_count }} analyzed</strong></span>
-                        <span>Next-session range <strong>{{ opportunity.expected_price_range ? (opportunity.expected_price_range.low | currency:'INR':'symbol':'1.2-2') + ' – ' + (opportunity.expected_price_range.high | currency:'INR':'symbol':'1.2-2') : 'Not validated' }}</strong></span>
+                      <div class="ai-opportunity-progress" role="img" [attr.aria-label]="'Upward probability ' + (opportunity.upward_probability * 100 | number:'1.1-1') + ' percent'">
+                        <span [style.width.%]="opportunity.upward_probability * 100"></span>
                       </div>
-                      <div class="ai-opportunity-technical">
-                        <strong>Technical & historical context</strong>
-                        <span>RSI(14) {{ opportunity.technical_analysis.indicators['rsi_14'] | number:'1.1-1' }}</span>
-                        <span>Volume ratio {{ opportunity.technical_analysis.indicators['volume_ratio'] | number:'1.2-2' }}× 20-day average</span>
-                        <span>MACD {{ opportunity.technical_analysis.summary['macd'] }}</span>
-                        <span>Trend {{ opportunity.technical_analysis.summary['trend'] }}</span>
-                        <span>5-session momentum {{ opportunity.technical_analysis.historical_pattern['momentum_5d_pct'] | number:'1.2-2' }}%</span>
-                        <span>ATR(14) {{ opportunity.technical_analysis.indicators['atr_14_pct'] | number:'1.2-2' }}%</span>
-                        <span>{{ opportunity.technical_analysis.history_candle_count }} daily bars · through {{ opportunity.technical_analysis.last_market_time | date:'dd MMM y':'Asia/Kolkata' }}</span>
+                      <div class="ai-opportunity-metrics">
+                        <div><span>Latest quote</span><strong>{{ opportunity.current_price | currency:'INR':'symbol':'1.2-2' }}</strong><small>{{ opportunity.quote_source }} · {{ opportunity.quote_timestamp | date:'HH:mm:ss':'Asia/Kolkata' }} IST</small></div>
+                        <div><span>Today’s move</span><strong [class.stock-up]="opportunity.daily_change_pct >= 0" [class.stock-down]="opportunity.daily_change_pct < 0">{{ opportunity.daily_change_pct > 0 ? '+' : '' }}{{ opportunity.daily_change_pct | number:'1.2-2' }}%</strong><small>market snapshot change</small></div>
+                        <div><span>Expected next-session range</span><strong>{{ opportunity.expected_price_range ? (opportunity.expected_price_range.low | currency:'INR':'symbol':'1.2-2') + ' – ' + (opportunity.expected_price_range.high | currency:'INR':'symbol':'1.2-2') : 'Not validated' }}</strong><small>modelled closing-price range</small></div>
                       </div>
-                      <div class="ai-opportunity-explanation">
-                        <strong>Gemma 3 · {{ opportunity.gemma_explanation.status }}</strong>
-                        <p>{{ opportunity.gemma_explanation.summary }}</p>
-                        @if (opportunity.gemma_explanation.analysis) { <p>{{ opportunity.gemma_explanation.analysis }}</p> }
-                        @if (opportunity.gemma_explanation.status === 'pending') { <p>Stock screening and calibrated probability are complete; the local model explanation is running separately.</p> }
-                        @if (opportunity.gemma_explanation.status === 'unavailable') { <p>Validated model results remain available; the explanation service did not respond.</p> }
-                        <small>Model {{ opportunity.model_version }} · prediction {{ opportunity.prediction_timestamp | date:'dd MMM y, HH:mm:ss':'Asia/Kolkata' }} IST · {{ opportunity.calendar_note }}</small>
+                      <div class="ai-opportunity-badges">
+                        <span class="ai-opportunity-badge"><small>Trend</small><strong>{{ opportunity.trend_classification ?? opportunity.predicted_direction }}</strong></span>
+                        <span class="ai-opportunity-badge"><small>Evidence</small><strong>{{ opportunity.recommendation?.label ?? 'NOT RATED' }}</strong></span>
+                        <span class="ai-opportunity-badge"><small>Risk</small><strong>{{ opportunity.risk_classification.level }}</strong></span>
+                        <span class="ai-opportunity-badge"><small>FinBERT news</small><strong>{{ opportunity.news_sentiment.label }} · {{ opportunity.news_sentiment.analyzed_article_count }}/{{ opportunity.news_sentiment.article_count }}</strong></span>
+                        <span class="ai-opportunity-validation"><span aria-hidden="true">✓</span> Chronological out-of-sample evaluated · calibrated</span>
+                      </div>
+                      <div class="ai-opportunity-detail-grid">
+                        <section class="ai-opportunity-technical">
+                          <h4>Technical snapshot</h4>
+                          <div>
+                            <span><small>RSI (14)</small><strong>{{ opportunity.technical_analysis.indicators['rsi_14'] | number:'1.1-1' }}</strong></span>
+                            <span><small>Volume ratio</small><strong>{{ opportunity.technical_analysis.indicators['volume_ratio'] | number:'1.2-2' }}×</strong></span>
+                            <span><small>MACD</small><strong>{{ opportunity.technical_analysis.summary['macd'] }}</strong></span>
+                            <span><small>5-session momentum</small><strong>{{ opportunity.technical_analysis.historical_pattern['momentum_5d_pct'] | number:'1.2-2' }}%</strong></span>
+                            <span><small>ATR (14)</small><strong>{{ opportunity.technical_analysis.indicators['atr_14_pct'] | number:'1.2-2' }}%</strong></span>
+                          </div>
+                          <small class="ai-opportunity-history">{{ opportunity.technical_analysis.history_candle_count }} daily bars · through {{ opportunity.technical_analysis.last_market_time | date:'dd MMM y':'Asia/Kolkata' }}</small>
+                        </section>
+                        <section class="ai-opportunity-explanation">
+                          <div><span class="ai-explanation-mark" aria-hidden="true">✦</span><strong>AI explanation</strong><small>Gemma 3 · {{ opportunity.gemma_explanation.status }}</small></div>
+                          <p>{{ opportunity.gemma_explanation.summary }}</p>
+                          @if (opportunity.gemma_explanation.analysis) { <p>{{ opportunity.gemma_explanation.analysis }}</p> }
+                          @if (opportunity.gemma_explanation.status === 'pending') { <p>The validated model result is ready; its explanation is being prepared separately.</p> }
+                          @if (opportunity.gemma_explanation.status === 'unavailable') { <p>The explanation service is unavailable. The validated model result remains available.</p> }
+                          <small>Model {{ opportunity.model_version }} · {{ opportunity.calendar_note }}</small>
+                        </section>
                       </div>
                     </article>
                   }
                 </div>
               } @else if (!aiOpportunitiesLoading()) {
                 <div class="ai-opportunities-empty" role="status">
+                  <span class="ai-empty-mark" aria-hidden="true">⌁</span>
                   <strong>{{ screening.empty_message }}</strong>
-                  <p>No stocks passed every check. The selected cutoff requires a calibrated probability strictly above {{ screening.threshold * 100 | number:'1.0-0' }}%, plus fresh quotes and validated models. Lowering the threshold does not bypass validation.</p>
+                  <p>No stocks passed every check. This cutoff requires a calibrated probability strictly above {{ screening.threshold * 100 | number:'1.0-0' }}%, along with fresh quotes and validated models.</p>
                   @if (aiOpportunityExclusionSummary(); as reasons) {
                     @if (reasons.length) {
                       <ul>
                         @for (reason of reasons; track reason.label) {
-                          <li>{{ reason.count }} · {{ reason.label }}</li>
+                          <li><strong>{{ reason.count }}</strong><span>{{ reason.label }}</span></li>
                         }
                       </ul>
                     }

@@ -14,7 +14,7 @@ CACHE_TTL_SECONDS = 60
 AI_UNIVERSE_CACHE_TTL_SECONDS = 300
 AI_QUOTE_FETCH_WORKERS = 8
 REQUEST_TIMEOUT_SECONDS = 10
-FUTURE_CLOCK_SKEW_TOLERANCE = timedelta(minutes=2)
+FUTURE_CLOCK_SKEW_TOLERANCE = timedelta(minutes=5)
 QUOTE_FRESH_FOR = timedelta(minutes=5)
 QUOTE_STALE_AFTER = timedelta(minutes=15)
 YAHOO_CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart"
