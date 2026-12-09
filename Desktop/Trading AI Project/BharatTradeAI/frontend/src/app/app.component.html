@@ -10,9 +10,10 @@
       <button type="button" [class.active]="section() === 'news'" (click)="setSection('news')"><span class="nav-index">02</span> News intelligence</button>
       <button type="button" [class.active]="section() === 'stock'" (click)="setSection('stock')"><span class="nav-index">03</span> Stock</button>
       <button type="button" [class.active]="section() === 'ai-picks'" (click)="setSection('ai-picks')"><span class="nav-index">04</span> AI Stock Picks</button>
-      <button type="button" [class.active]="section() === 'ipos'" (click)="setSection('ipos')"><span class="nav-index">05</span> IPO market</button>
-      <button type="button" [class.active]="section() === 'account'" (click)="setSection('account')"><span class="nav-index">06</span> Account data</button>
-      <button type="button" [class.active]="section() === 'system'" (click)="setSection('system')"><span class="nav-index">07</span> System health</button>
+      <button type="button" [class.active]="section() === 'analyst-chat'" (click)="setSection('analyst-chat')"><span class="nav-index">05</span> Stock Analyst Chat</button>
+      <button type="button" [class.active]="section() === 'ipos'" (click)="setSection('ipos')"><span class="nav-index">06</span> IPO market</button>
+      <button type="button" [class.active]="section() === 'account'" (click)="setSection('account')"><span class="nav-index">07</span> Account data</button>
+      <button type="button" [class.active]="section() === 'system'" (click)="setSection('system')"><span class="nav-index">08</span> System health</button>
     </nav>
     <div class="sidebar-bottom">
       <div class="connection-line"><span class="live-dot" [class.offline]="!health()"></span> API {{ health()?.status ?? 'checking' }}</div>
@@ -33,8 +34,8 @@
       <section class="page-heading">
         <div>
           <p class="eyebrow">BHARATTRADE AI <span>·</span> OPERATIONS CONSOLE</p>
-          <h1>{{ section() === 'overview' ? 'Market operations' : section() === 'news' ? 'News intelligence' : section() === 'stock' ? 'Stock market' : section() === 'ai-picks' ? 'AI Stock Picks' : section() === 'ipos' ? 'IPO market' : section() === 'account' ? 'Broker account' : 'System health' }}</h1>
-          <p class="heading-copy">{{ section() === 'overview' ? 'A clear view of service readiness and connected account data.' : section() === 'news' ? 'Recent business headlines with transparent, descriptive sentiment.' : section() === 'stock' ? 'NIFTY indices and NSE equity quote snapshots from Yahoo Finance.' : section() === 'ai-picks' ? 'Live market quotes and company news with model probabilities shown only after validation.' : section() === 'ipos' ? 'Track Indian IPO timelines, price bands, subscriptions, GMP, deals, and listing outcomes.' : section() === 'account' ? 'Read-only account data available from your configured broker.' : 'Live dependency checks from the running API.' }}</p>
+          <h1>{{ section() === 'overview' ? 'Market operations' : section() === 'news' ? 'News intelligence' : section() === 'stock' ? 'Stock market' : section() === 'ai-picks' ? 'AI Stock Picks' : section() === 'analyst-chat' ? 'Stock Analyst Chat' : section() === 'ipos' ? 'IPO market' : section() === 'account' ? 'Broker account' : 'System health' }}</h1>
+          <p class="heading-copy">{{ section() === 'overview' ? 'A clear view of service readiness and connected account data.' : section() === 'news' ? 'Recent business headlines with transparent, descriptive sentiment.' : section() === 'stock' ? 'NIFTY indices and NSE equity quote snapshots from Yahoo Finance.' : section() === 'ai-picks' ? 'Live market quotes and company news with model probabilities shown only after validation.' : section() === 'analyst-chat' ? 'Ask clear questions about a supported NSE/BSE stock using sourced market evidence.' : section() === 'ipos' ? 'Track Indian IPO timelines, price bands, subscriptions, GMP, deals, and listing outcomes.' : section() === 'account' ? 'Read-only account data available from your configured broker.' : 'Live dependency checks from the running API.' }}</p>
         </div>
         @if (lastUpdated(); as updated) {
           <div class="updated-at"><span>LAST CHECK</span><strong>{{ updated | date:'HH:mm:ss' }}</strong></div>
@@ -338,6 +339,246 @@
               It is not a streaming or guaranteed real-time exchange feed; quotes may be delayed or stale. This page refreshes at most once per minute while open; use each quote timestamp to assess freshness.
               <strong>Market data is informational only and is not investment advice.</strong>
             </footer>
+          }
+        </section>
+      }
+
+      @if (section() === 'analyst-chat') {
+        <section class="stock-analyst-workspace">
+          <div class="stock-analyst-intro panel">
+            <div class="stock-analyst-intro-mark" aria-hidden="true">✦</div>
+            <div>
+              <p class="eyebrow">EVIDENCE FIRST · NSE / BSE</p>
+              <h2>Understand the evidence before making a decision</h2>
+              <p>Choose a stock and strategy, then ask a question. Prices and indicators come from Yahoo Finance; probabilities appear only for a validated model. Missing financial data stays clearly marked.</p>
+            </div>
+            <span class="analyst-safety-tag">No guaranteed returns</span>
+          </div>
+
+          <form class="stock-analyst-composer panel" (submit)="$event.preventDefault(); submitStockAnalystQuestion()">
+            <div class="analyst-input-grid">
+              <label class="analyst-stock-field">Stock name or symbol
+                <input
+                  type="search"
+                  autocomplete="off"
+                  placeholder="Search: Reliance, TCS, INFY…"
+                  [value]="stockAnalystSymbol()"
+                  (input)="searchStockAnalystInstruments($any($event.target).value)"
+                  [attr.aria-expanded]="stockAnalystSearchResults().length > 0"
+                  aria-controls="stock-analyst-suggestions"
+                  required>
+                @if (stockAnalystSearchResults().length) {
+                  <div class="analyst-suggestions" id="stock-analyst-suggestions" role="listbox" aria-label="Stock suggestions">
+                    @for (instrument of stockAnalystSearchResults(); track instrument.exchange + instrument.symbol) {
+                      <button type="button" role="option" (click)="selectStockAnalystInstrument(instrument)">
+                        <strong>{{ instrument.name }}</strong><span>{{ instrument.exchange }}:{{ instrument.symbol }}</span>
+                      </button>
+                    }
+                  </div>
+                }
+              </label>
+              <label>Exchange
+                <select [value]="stockAnalystExchange()" (change)="stockAnalystExchange.set($any($event.target).value)">
+                  <option value="NSE">NSE</option><option value="BSE">BSE</option>
+                </select>
+              </label>
+              <label>Analysis strategy
+                <select [value]="stockAnalystStrategy()" [disabled]="stockAnalystLoading()" (change)="setStockAnalystStrategy($any($event.target).value)">
+                  <option value="intraday">Intraday</option>
+                  <option value="swing">Swing trading</option>
+                  <option value="equity">Equity trading</option>
+                  <option value="long_term">Long-term investment</option>
+                </select>
+              </label>
+            </div>
+            <label class="analyst-question-field">What would you like to understand?
+              <textarea
+                rows="2"
+                maxlength="500"
+                placeholder="Example: Explain the trend and the main risks in simple language."
+                [value]="stockAnalystQuestion()"
+                (input)="stockAnalystQuestion.set($any($event.target).value)"></textarea>
+            </label>
+            <div class="analyst-composer-footer">
+              <span>Follow-up questions keep the selected stock and strategy in context.</span>
+              <button type="submit" class="primary-button" [disabled]="stockAnalystLoading()">
+                {{ stockAnalystLoading() ? 'Gathering market evidence…' : stockAnalystAnalysis() ? 'Ask / refresh analysis' : 'Analyze stock' }}
+              </button>
+            </div>
+          </form>
+
+          @if (stockAnalystError()) { <div class="notice notice-error" role="alert">{{ stockAnalystError() }}</div> }
+
+          @if (stockAnalystConversation().length) {
+            <section class="analyst-conversation panel" aria-label="Conversation history">
+              <div class="analyst-section-heading"><div><p class="eyebrow">YOUR CHAT</p><h2>Conversation</h2></div><span>{{ stockAnalystConversation().length }} messages</span></div>
+              @for (message of stockAnalystConversation(); track $index) {
+                <article class="analyst-message" [class.analyst-message-user]="message.role === 'user'">
+                  <span>{{ message.role === 'user' ? 'YOU' : 'ANALYST' }}</span>
+                  <p>{{ message.content }}</p>
+                  <time>{{ message.createdAt | date:'dd MMM, HH:mm':'Asia/Kolkata' }} IST</time>
+                </article>
+              }
+            </section>
+          }
+
+          @if (stockAnalystLoading()) {
+            <div class="analyst-loading panel" role="status"><span class="ai-loading-orbit" aria-hidden="true"></span><strong>Checking price, history, technicals, news and model validation</strong><span>Unavailable evidence will be labelled; no missing values are filled in.</span></div>
+          }
+
+          @if (stockAnalystAnalysis(); as analysis) {
+            <section class="analyst-report" aria-label="Stock analysis report">
+              <article class="analyst-decision panel" [class.analyst-decision-buy]="analysis.final_decision.label === 'BUY'" [class.analyst-decision-avoid]="analysis.final_decision.label === 'AVOID'">
+                <div>
+                  <p class="eyebrow">STRATEGY SIGNAL · {{ analysis.strategy.label }}</p>
+                  <h2>{{ analysis.instrument.name }} <span>{{ analysis.instrument.exchange }}:{{ analysis.instrument.symbol }}</span></h2>
+                  <p>{{ analysis.final_decision.reason }}</p>
+                </div>
+                <strong>{{ analysis.final_decision.label }}</strong>
+              </article>
+
+              <section class="analyst-report-section panel">
+                <div class="analyst-section-heading"><div><p class="eyebrow">01 · THE SNAPSHOT</p><h2>Stock overview</h2></div><span>{{ analysis.analyzed_at | date:'dd MMM y, HH:mm:ss':'Asia/Kolkata' }} IST</span></div>
+                <div class="analyst-overview-grid">
+                  <div><small>Latest available price</small><strong>{{ analysis.stock_overview.current_price === null ? 'Unavailable' : (analysis.stock_overview.current_price | currency:'INR':'symbol':'1.2-2') }}</strong><span>{{ analysis.stock_overview.price_source }}</span></div>
+                  <div><small>Today’s move</small><strong [class.stock-up]="(analysis.stock_overview.daily_change_pct ?? 0) >= 0" [class.stock-down]="(analysis.stock_overview.daily_change_pct ?? 0) < 0">{{ analysis.stock_overview.daily_change_pct === null ? 'Unavailable' : ((analysis.stock_overview.daily_change_pct > 0 ? '+' : '') + (analysis.stock_overview.daily_change_pct | number:'1.2-2') + '%') }}</strong><span>Yahoo Finance quote</span></div>
+                  <div><small>Market session</small><strong>{{ analysis.stock_overview.market_status.status | titlecase }}</strong><span>{{ analysis.stock_overview.market_status.note }}</span></div>
+                  <div><small>Daily trend</small><strong>{{ analysis.technical_analysis.trend | titlecase }}</strong><span>{{ analysis.technical_analysis.daily_candle_count }} daily bars · {{ analysis.stock_overview.historical_data_freshness }} history</span></div>
+                </div>
+                @if (analysis.stock_overview.warning) { <p class="analyst-data-warning">{{ analysis.stock_overview.warning }}</p> }
+                <p class="analyst-source-note">Source: {{ analysis.stock_overview.data_source }} · Price timestamp: {{ analysis.stock_overview.price_timestamp ? (analysis.stock_overview.price_timestamp | date:'dd MMM y, HH:mm:ss':'Asia/Kolkata') + ' IST' : 'not supplied' }} · Session hours are an estimate; exchange holidays are not included.</p>
+              </section>
+
+              <section class="analyst-report-section panel">
+                <div class="analyst-section-heading"><div><p class="eyebrow">02 · PRICE BEHAVIOUR</p><h2>Technical analysis</h2></div><span>{{ analysis.technical_analysis.status | titlecase }}</span></div>
+                @if (analysis.technical_analysis.message) { <p class="analyst-data-warning">{{ analysis.technical_analysis.message }}</p> }
+                <div class="analyst-indicator-grid">
+                  <div><small>RSI · 14</small><strong>{{ analysis.technical_analysis.indicators.rsi_14 === null ? '—' : (analysis.technical_analysis.indicators.rsi_14 | number:'1.1-1') }}</strong><span>{{ analysis.technical_analysis.indicators.rsi_14 !== null && analysis.technical_analysis.indicators.rsi_14 >= 70 ? 'Overbought zone' : analysis.technical_analysis.indicators.rsi_14 !== null && analysis.technical_analysis.indicators.rsi_14 <= 30 ? 'Oversold zone' : 'Middle range' }}</span></div>
+                  <div><small>MACD / signal</small><strong>{{ analysis.technical_analysis.indicators.macd === null ? '—' : (analysis.technical_analysis.indicators.macd | number:'1.2-2') }} / {{ analysis.technical_analysis.indicators.macd_signal === null ? '—' : (analysis.technical_analysis.indicators.macd_signal | number:'1.2-2') }}</strong><span>{{ analysis.technical_analysis.indicators.macd !== null && analysis.technical_analysis.indicators.macd_signal !== null ? (analysis.technical_analysis.indicators.macd > analysis.technical_analysis.indicators.macd_signal ? 'MACD above signal' : 'MACD at/below signal') : 'Not enough data' }}</span></div>
+                  <div><small>ADX · 14</small><strong>{{ analysis.technical_analysis.indicators.adx_14 === null ? '—' : (analysis.technical_analysis.indicators.adx_14 | number:'1.1-1') }}</strong><span>Trend strength, not direction</span></div>
+                  <div><small>ATR · 14</small><strong>{{ analysis.technical_analysis.indicators.atr_14 === null ? '—' : (analysis.technical_analysis.indicators.atr_14 | currency:'INR':'symbol':'1.2-2') }}</strong><span>Recent daily price range</span></div>
+                  <div><small>Support · 20 sessions</small><strong>{{ analysis.technical_analysis.indicators.support_20 === null ? '—' : (analysis.technical_analysis.indicators.support_20 | currency:'INR':'symbol':'1.2-2') }}</strong><span>Historical reference level</span></div>
+                  <div><small>Resistance · 20 sessions</small><strong>{{ analysis.technical_analysis.indicators.resistance_20 === null ? '—' : (analysis.technical_analysis.indicators.resistance_20 | currency:'INR':'symbol':'1.2-2') }}</strong><span>Historical reference level</span></div>
+                  <div><small>VWAP · intraday</small><strong>{{ analysis.technical_analysis.indicators.intraday_vwap === null ? 'Not available' : (analysis.technical_analysis.indicators.intraday_vwap | currency:'INR':'symbol':'1.2-2') }}</strong><span>Uses available five-minute bars</span></div>
+                  <div><small>Volume vs 20-day avg</small><strong>{{ analysis.technical_analysis.indicators.volume_ratio_20 === null ? '—' : (analysis.technical_analysis.indicators.volume_ratio_20 | number:'1.2-2') + '×' }}</strong><span>Recent volume comparison</span></div>
+                </div>
+                <div class="analyst-moving-averages">
+                  <div><strong>Simple moving averages</strong><span>@for (item of analysis.technical_analysis.indicators.sma | keyvalue; track item.key) { <small>SMA {{ item.key }} · {{ item.value === null ? '—' : (item.value | currency:'INR':'symbol':'1.2-2') }}</small> }</span></div>
+                  <div><strong>Exponential moving averages</strong><span>@for (item of analysis.technical_analysis.indicators.ema | keyvalue; track item.key) { <small>EMA {{ item.key }} · {{ item.value === null ? '—' : (item.value | currency:'INR':'symbol':'1.2-2') }}</small> }</span></div>
+                </div>
+                <div class="analyst-evidence-list">
+                  @for (signal of analysis.technical_analysis.signals; track signal.id) { <div [class]="'analyst-evidence-' + signal.polarity"><span>{{ signal.polarity | titlecase }}</span><p>{{ signal.label }}</p></div> }
+                </div>
+                <details class="analyst-ohlcv">
+                  <summary>Recent daily OHLCV · {{ analysis.historical_data.daily_bars_available }} bars available</summary>
+                  <div class="table-scroll"><table><thead><tr><th>Date</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th></tr></thead><tbody>
+                    @for (bar of analysis.historical_data.recent_daily_ohlcv; track bar.timestamp) {
+                      <tr><td>{{ bar.timestamp | date:'dd MMM y':'Asia/Kolkata' }}</td><td>{{ bar.open | number:'1.2-2' }}</td><td>{{ bar.high | number:'1.2-2' }}</td><td>{{ bar.low | number:'1.2-2' }}</td><td>{{ bar.close | number:'1.2-2' }}</td><td>{{ bar.volume === null ? '—' : (bar.volume | number:'1.0-0') }}</td></tr>
+                    }
+                  </tbody></table></div>
+                  <p>Intraday {{ analysis.historical_data.intraday_interval }} bars: {{ analysis.historical_data.intraday_bars_available }} · latest {{ analysis.historical_data.intraday_last_bar_at ? (analysis.historical_data.intraday_last_bar_at | date:'dd MMM, HH:mm':'Asia/Kolkata') + ' IST' : 'unavailable' }}. {{ analysis.historical_data.intraday_warning ?? '' }}</p>
+                </details>
+              </section>
+
+              <div class="analyst-report-columns">
+                <section class="analyst-report-section panel">
+                  <div class="analyst-section-heading"><div><p class="eyebrow">03 · COMPANY HEALTH</p><h2>Fundamentals</h2></div><span>{{ analysis.fundamental_analysis.status | titlecase }}</span></div>
+                  <p>{{ analysis.fundamental_analysis.message ?? 'Fundamental metrics returned by the source are listed; missing fields are not estimated.' }}</p>
+                  <div class="analyst-fundamental-grid">
+                    <div><small>EPS</small><strong>{{ analysis.fundamental_analysis.metrics.eps === null ? 'Unavailable' : (analysis.fundamental_analysis.metrics.eps | number:'1.2-2') }}</strong></div>
+                    <div><small>P/E</small><strong>{{ analysis.fundamental_analysis.metrics.valuation.pe === null ? 'Unavailable' : (analysis.fundamental_analysis.metrics.valuation.pe | number:'1.2-2') }}</strong></div>
+                    <div><small>P/B</small><strong>{{ analysis.fundamental_analysis.metrics.valuation.pb === null ? 'Unavailable' : (analysis.fundamental_analysis.metrics.valuation.pb | number:'1.2-2') }}</strong></div>
+                    <div><small>Revenue / profit</small><strong>{{ analysis.fundamental_analysis.metrics.revenue === null || analysis.fundamental_analysis.metrics.profit === null ? 'Unavailable' : 'Available' }}</strong></div>
+                    <div><small>ROE / ROCE</small><strong>{{ analysis.fundamental_analysis.metrics.roe === null || analysis.fundamental_analysis.metrics.roce === null ? 'Unavailable' : (analysis.fundamental_analysis.metrics.roe | number:'1.1-1') + '% / ' + (analysis.fundamental_analysis.metrics.roce | number:'1.1-1') + '%' }}</strong></div>
+                    <div><small>Debt / equity</small><strong>{{ analysis.fundamental_analysis.metrics.debt_to_equity === null ? 'Unavailable' : (analysis.fundamental_analysis.metrics.debt_to_equity | number:'1.2-2') }}</strong></div>
+                  </div>
+                  <p class="analyst-source-note">Source: {{ analysis.fundamental_analysis.source }}. Statements and peer comparisons are not available in the configured Yahoo chart feed.</p>
+                </section>
+
+                <section class="analyst-report-section panel">
+                  <div class="analyst-section-heading"><div><p class="eyebrow">04 · COMPANY EVENTS</p><h2>News & sentiment</h2></div><span>{{ analysis.market_news.article_count }} articles</span></div>
+                  <div class="analyst-news-sentiment"><strong>{{ analysis.market_news.sentiment_label | titlecase }}</strong><span>{{ analysis.market_news.analyzed_article_count }} of {{ analysis.market_news.article_count }} articles scored with {{ analysis.market_news.sentiment_model }}</span></div>
+                  @if (analysis.news_rag_answer; as newsAnswer) {
+                    <div class="analyst-rag-answer"><strong>Grounded answer · {{ newsAnswer.evidence_status.replace('_', ' ') }}</strong><p>{{ newsAnswer.answer }}</p>
+                      @for (citation of newsAnswer.citations; track citation.article_id) {
+                        @if (citation.url) { <a [href]="citation.url" target="_blank" rel="noopener noreferrer">{{ citation.source }} · {{ citation.title }} ↗</a> }
+                        @else { <span>{{ citation.source }} · {{ citation.title }}</span> }
+                      }
+                    </div>
+                  }
+                  @if (analysis.market_news.message) { <p class="analyst-data-warning">{{ analysis.market_news.message }}</p> }
+                  @for (article of analysis.market_news.articles; track article.url ?? article.title) {
+                    <article class="analyst-news-article">
+                      <div><span>{{ article.event.replace('_', ' ') }}</span><time>{{ article.published_at | date:'dd MMM y, HH:mm':'Asia/Kolkata' }} IST · {{ article.source }}</time></div>
+                      @if (article.url) { <a [href]="article.url" target="_blank" rel="noopener noreferrer">{{ article.title }} ↗</a> } @else { <strong>{{ article.title }}</strong> }
+                      @if (article.summary) { <p>{{ article.summary }}</p> }
+                      <small>{{ article.finbert_label ?? 'Not scored by FinBERT' }}</small>
+                    </article>
+                  } @empty { <p class="analyst-empty-copy">No archived stock-specific articles are available for this symbol yet.</p> }
+                </section>
+              </div>
+
+              <section class="analyst-report-section panel">
+                <div class="analyst-section-heading"><div><p class="eyebrow">05 · STATISTICAL FORECAST</p><h2>AI prediction</h2></div><span>{{ analysis.prediction.status.replace('_', ' ') | titlecase }}</span></div>
+                @if (analysis.prediction.bullish_probability !== null) {
+                  <div class="analyst-probability-grid">
+                    <div><small>Chance of an up move</small><strong>{{ analysis.prediction.bullish_probability * 100 | number:'1.1-1' }}%</strong></div>
+                    <div><small>Chance of a down move</small><strong>{{ (analysis.prediction.bearish_probability ?? 0) * 100 | number:'1.1-1' }}%</strong></div>
+                    <div><small>Sideways chance</small><strong>Not modelled</strong></div>
+                  </div>
+                  <p>Validated model {{ analysis.prediction.model_version }} · {{ analysis.prediction.validation_status }} · {{ analysis.prediction.calibration_status }}.</p>
+                  @if (analysis.prediction.forecasts; as forecasts) {
+                    <div class="analyst-forecast-list">
+                      @for (item of forecasts | keyvalue; track item.key) {
+                        <article><strong>{{ item.key }} horizon</strong>
+                          @if (item.value.status === 'ready' && item.value.expected_price_range) {
+                            <span>{{ item.value.expected_price_range.low | currency:'INR':'symbol':'1.2-2' }} – {{ item.value.expected_price_range.high | currency:'INR':'symbol':'1.2-2' }} · {{ item.value.expected_price | currency:'INR':'symbol':'1.2-2' }} expected</span>
+                            <small>{{ item.value.validation_status }} · historical coverage {{ item.value.expected_price_range.coverage * 100 | number:'1.0-0' }}% (observed backtest, not guarantee)</small>
+                          } @else { <span>Not validated</span><small>{{ item.value.message ?? item.value.status }}</small> }
+                        </article>
+                      }
+                    </div>
+                  }
+                } @else {
+                  <div class="analyst-unavailable-card"><strong>No validated probability is available</strong><p>{{ analysis.prediction.message }}</p><span>We do not convert technical signals into made-up percentages. Sideways probability is not produced by the current binary classifier.</span></div>
+                }
+                @if (analysis.prediction.limitations) { <p class="analyst-source-note">{{ analysis.prediction.limitations }}</p> }
+              </section>
+
+              <section class="analyst-report-section panel">
+                <div class="analyst-section-heading"><div><p class="eyebrow">06 · STRATEGY PLAN</p><h2>{{ analysis.strategy.label }} view</h2></div><span>Holding period · {{ analysis.strategy.expected_holding_period }}</span></div>
+                <div class="analyst-strategy-callout"><strong>{{ analysis.strategy.recommendation }}</strong><p>{{ analysis.strategy.reason }}</p><small>Suitability: {{ analysis.strategy.suitability.replace('_', ' ') }}</small></div>
+                @if (analysis.strategy.technical_reference_plan; as plan) {
+                  <div class="analyst-plan-grid">
+                    <div><small>Entry reference</small><strong>{{ plan.entry_range.low | currency:'INR':'symbol':'1.2-2' }} – {{ plan.entry_range.high | currency:'INR':'symbol':'1.2-2' }}</strong></div>
+                    <div><small>Target reference</small><strong>{{ plan.target_range.low | currency:'INR':'symbol':'1.2-2' }} – {{ plan.target_range.high | currency:'INR':'symbol':'1.2-2' }}</strong></div>
+                    <div><small>Stop-loss reference</small><strong>{{ plan.stop_loss_reference | currency:'INR':'symbol':'1.2-2' }}</strong></div>
+                    <div><small>Risk / reward reference</small><strong>{{ plan.risk_reward_reference === null ? 'Unavailable' : '1 : ' + (plan.risk_reward_reference | number:'1.1-1') }}</strong></div>
+                  </div>
+                  <p class="analyst-source-note">{{ plan.type }} · {{ plan.disclaimer }}</p>
+                } @else { <p class="analyst-data-warning">Price levels are unavailable because required current price or volatility data is missing.</p> }
+              </section>
+
+              <section class="analyst-report-section panel">
+                <div class="analyst-section-heading"><div><p class="eyebrow">07 · SAME STOCK, DIFFERENT TIMEFRAME</p><h2>Strategy comparison</h2></div><span>Select a card to rerun this analysis</span></div>
+                <div class="analyst-strategy-grid">
+                  @for (strategy of analysis.strategy_comparison; track strategy.strategy) {
+                    <button type="button" class="analyst-strategy-card" [disabled]="stockAnalystLoading()" [class.analyst-strategy-selected]="strategy.strategy === stockAnalystStrategy()" (click)="selectAndAnalyzeStockStrategy(strategy.strategy)">
+                      <span>{{ strategy.label }}</span><strong>{{ strategy.recommendation }}</strong><small>{{ strategy.expected_holding_period }}</small><p>{{ strategy.reason }}</p>
+                    </button>
+                  }
+                </div>
+              </section>
+
+              <details class="analyst-log panel">
+                <summary>How this answer was built · analysis log</summary>
+                <p>Analysis {{ analysis.analysis_log.analysis_id }} · started {{ analysis.analysis_log.started_at | date:'dd MMM y, HH:mm:ss':'Asia/Kolkata' }} IST · completed {{ analysis.analysis_log.completed_at | date:'HH:mm:ss':'Asia/Kolkata' }} IST</p>
+                @for (stage of analysis.analysis_log.stages; track stage.stage) {
+                  <div><strong>{{ stage.stage.replace('_', ' ') | titlecase }}</strong><span>{{ stage.status.replace('_', ' ') | titlecase }}</span><small>{{ stage.duration_ms }} ms</small>@if (stage.message) { <p>{{ stage.message }}</p> }</div>
+                }
+              </details>
+              <p class="analyst-disclaimer">{{ analysis.disclaimer }}</p>
+            </section>
           }
         </section>
       }

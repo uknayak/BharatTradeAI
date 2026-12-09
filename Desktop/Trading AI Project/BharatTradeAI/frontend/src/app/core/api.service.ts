@@ -605,6 +605,170 @@ export interface AiPickSentimentResponse {
   notice: string;
 }
 
+export interface StockAnalystInstrument {
+  symbol: string;
+  name: string;
+  exchange: 'NSE' | 'BSE';
+}
+
+export interface StockAnalystInstrumentSearchResponse {
+  status: 'ready' | 'no_data';
+  instruments: StockAnalystInstrument[];
+  notice: string;
+}
+
+export type StockAnalystStrategy = 'intraday' | 'swing' | 'equity' | 'long_term';
+
+export interface StockAnalystChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface StockAnalystAnalysisResponse {
+  analysis_id: string;
+  analyzed_at: string;
+  question: string;
+  instrument: StockAnalystInstrument;
+  strategy: {
+    strategy: StockAnalystStrategy;
+    label: string;
+    suitability: string;
+    recommendation: string;
+    reason: string;
+    expected_holding_period: string;
+    technical_reference_plan: {
+      type: string;
+      entry_range: { low: number; high: number };
+      target_range: { low: number; high: number };
+      stop_loss_reference: number;
+      risk_reward_reference: number | null;
+      expected_upside_pct_reference: number;
+      expected_downside_pct_reference: number;
+      disclaimer: string;
+    } | null;
+    supporting_signals: { id: string; label: string; polarity: string }[];
+  };
+  stock_overview: {
+    current_price: number | null;
+    price_source: string;
+    daily_change_pct: number | null;
+    market_status: { status: string; as_of: string; note: string };
+    data_source: string;
+    price_timestamp: string | null;
+    quote_timestamp_status: string;
+    warning: string | null;
+    historical_data_freshness: string;
+  };
+  technical_analysis: {
+    status: string;
+    message: string | null;
+    daily_candle_count: number;
+    latest_daily_bar: string | null;
+    trend: string;
+    indicators: {
+      rsi_14: number | null;
+      macd: number | null;
+      macd_signal: number | null;
+      macd_histogram: number | null;
+      sma: Record<string, number | null>;
+      ema: Record<string, number | null>;
+      bollinger: { upper: number | null; middle: number | null; lower: number | null };
+      atr_14: number | null;
+      adx_14: number | null;
+      support_20: number | null;
+      resistance_20: number | null;
+      intraday_vwap: number | null;
+      intraday_atr_14: number | null;
+      volume_latest: number;
+      volume_average_20: number;
+      volume_ratio_20: number | null;
+      volatility_20_daily_pct: number | null;
+      momentum_5d_pct: number | null;
+      momentum_20d_pct: number | null;
+    };
+    signals: { id: string; label: string; polarity: string }[];
+  };
+  historical_data: {
+    provider: string;
+    daily_timeframe: string;
+    daily_bars_available: number;
+    recent_daily_ohlcv: { timestamp: string; open: number; high: number; low: number; close: number; volume: number | null }[];
+    intraday_interval: string;
+    intraday_bars_available: number;
+    intraday_last_bar_at: string | null;
+    intraday_recent_ohlcv: { timestamp: string; open: number; high: number; low: number; close: number; volume: number | null }[];
+    intraday_warning: string | null;
+  };
+  fundamental_analysis: {
+    status: string;
+    source: string;
+    available_metrics: string[];
+    metrics: {
+      revenue: number | null;
+      profit: number | null;
+      eps: number | null;
+      roe: number | null;
+      roce: number | null;
+      debt: number | null;
+      debt_to_equity: number | null;
+      margins: { net: number | null; operating: number | null; ebitda: number | null };
+      valuation: { pe: number | null; pb: number | null };
+    };
+    missing_metrics: string[];
+    message: string | null;
+  };
+  market_news: {
+    status: string;
+    lookback_days: number;
+    article_count: number;
+    analyzed_article_count: number;
+    sentiment_label: string;
+    sentiment_score: number | null;
+    sentiment_model: string;
+    articles: {
+      title: string;
+      summary: string | null;
+      source: string;
+      url: string | null;
+      published_at: string;
+      event: string;
+      finbert_label: string | null;
+      finbert_score: number | null;
+    }[];
+    message: string | null;
+  };
+  prediction: {
+    status: string;
+    bullish_probability: number | null;
+    bearish_probability: number | null;
+    sideways_probability: number | null;
+    sideways_status: string;
+    model_version?: string;
+    validation_status?: string;
+    calibration_status?: string;
+    out_of_sample_metrics?: Record<string, unknown> | null;
+    forecasts?: Record<string, AiStockHorizonForecast>;
+    limitations?: string;
+    message?: string;
+  };
+  final_decision: { label: string; reason: string; risk_factors: string[] };
+  strategy_comparison: StockAnalystAnalysisResponse['strategy'][];
+  ai_explanation: { status: string; provider: string; model: string | null; summary: string; evidence_ids: string[] };
+  assistant_message: string;
+  news_rag_answer: {
+    evidence_status: string;
+    answer: string;
+    citations: { article_id: string; title: string; source: string; published_at: string; url: string | null }[];
+  } | null;
+  analysis_log: {
+    analysis_id: string;
+    started_at: string;
+    completed_at: string;
+    stages: { stage: string; status: string; duration_ms: number; message: string | null }[];
+  };
+  disclaimer: string;
+}
+
 export type BrokerResource = 'profile' | 'funds' | 'holdings' | 'positions' | 'orders' | 'instruments';
 
 @Injectable({ providedIn: 'root' })
@@ -747,6 +911,28 @@ export class ApiService {
       '/api/v1/ai-stock-picks/sentiment/analyze',
       {},
       { params: cutoff ? { cutoff } : {} }
+    ));
+  }
+
+  searchStockAnalystInstruments(query: string): Promise<StockAnalystInstrumentSearchResponse> {
+    return firstValueFrom(this.http.get<StockAnalystInstrumentSearchResponse>(
+      '/api/v1/stock-analyst/instruments',
+      { params: { query, limit: 12 } }
+    ));
+  }
+
+  analyzeStockForChat(
+    request: {
+      symbol: string;
+      exchange: 'NSE' | 'BSE';
+      strategy: StockAnalystStrategy;
+      question: string;
+      conversation: StockAnalystChatTurn[];
+    }
+  ): Promise<StockAnalystAnalysisResponse> {
+    return firstValueFrom(this.http.post<StockAnalystAnalysisResponse>(
+      '/api/v1/stock-analyst/analyze',
+      request
     ));
   }
 }

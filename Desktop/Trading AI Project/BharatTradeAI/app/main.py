@@ -14,6 +14,7 @@ from app.api.routes.health import router as health_router
 from app.api.routes.market import router as market_router
 from app.api.routes.news import router as news_router
 from app.api.routes.stocks import router as stocks_router
+from app.api.routes.stock_analyst import router as stock_analyst_router
 from app.db.init_db import init_db
 from app.services.market.historical_data import daily_history_sync_is_stale, sync_daily_history
 from config.settings import settings, validate_production_configuration
@@ -92,6 +93,7 @@ app.include_router(ai_stock_picks_router)
 app.include_router(news_router)
 app.include_router(market_router)
 app.include_router(stocks_router)
+app.include_router(stock_analyst_router)
 
 
 @app.get("/")

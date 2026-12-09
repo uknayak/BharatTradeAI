@@ -1,5 +1,5 @@
 import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
-import { CurrencyPipe, DatePipe, DecimalPipe, KeyValuePipe } from '@angular/common';
+import { CurrencyPipe, DatePipe, DecimalPipe, KeyValuePipe, TitleCasePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   ApiService,
@@ -29,16 +29,24 @@ import {
   StockHistoryCandle,
   StockHistoryResponse,
   StockIntradayCandle,
-  StockIntradayResponse
+  StockIntradayResponse,
+  StockAnalystAnalysisResponse,
+  StockAnalystChatTurn,
+  StockAnalystInstrument,
+  StockAnalystStrategy
 } from './core/api.service';
 
-type Section = 'overview' | 'news' | 'stock' | 'ai-picks' | 'ipos' | 'account' | 'system';
+type Section = 'overview' | 'news' | 'stock' | 'ai-picks' | 'analyst-chat' | 'ipos' | 'account' | 'system';
 type BrokerRow = Record<string, unknown>;
 type IpoStatusFilter = 'ALL' | IpoStatus;
 type IpoBoardFilter = 'ALL' | IpoBoard;
 type AiPickExchange = 'ALL' | 'NSE' | 'BSE';
 type NewsRecency = 'ALL' | '24H' | '7D';
 type StockChartView = 'intraday' | 'daily';
+
+interface StockAnalystConversationMessage extends StockAnalystChatTurn {
+  createdAt: Date;
+}
 
 interface AiStockPick {
   id: string;
@@ -51,7 +59,7 @@ interface AiStockPick {
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [CurrencyPipe, DatePipe, DecimalPipe, KeyValuePipe],
+  imports: [CurrencyPipe, DatePipe, DecimalPipe, KeyValuePipe, TitleCasePipe],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss'
 })
@@ -159,6 +167,17 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly aiPickNewsSyncing = signal(false);
   readonly aiPickNewsError = signal('');
   readonly aiPickNewsNotice = signal('');
+  readonly stockAnalystSymbol = signal('');
+  readonly stockAnalystExchange = signal<'NSE' | 'BSE'>('NSE');
+  readonly stockAnalystStrategy = signal<StockAnalystStrategy>('swing');
+  readonly stockAnalystQuestion = signal('');
+  readonly stockAnalystSearchResults = signal<StockAnalystInstrument[]>([]);
+  readonly stockAnalystConversation = signal<StockAnalystConversationMessage[]>([]);
+  readonly stockAnalystAnalysis = signal<StockAnalystAnalysisResponse | null>(null);
+  readonly stockAnalystLoading = signal(false);
+  readonly stockAnalystError = signal('');
+  private stockAnalystSearchTimer: ReturnType<typeof setTimeout> | null = null;
+  private stockAnalystSearchRequestId = 0;
 
   readonly resources: { id: BrokerResource; label: string }[] = [
     { id: 'funds', label: 'Funds' },
@@ -176,6 +195,7 @@ export class AppComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.stopStockRefresh();
     this.stopGemmaExplanationRefresh();
+    if (this.stockAnalystSearchTimer) clearTimeout(this.stockAnalystSearchTimer);
   }
 
   async refreshStatus(): Promise<void> {
@@ -229,6 +249,99 @@ export class AppComponent implements OnInit, OnDestroy {
     }
     if (section === 'ipos' && !this.ipoLoaded && !this.ipoLoading()) {
       void this.loadIpoDashboard();
+    }
+  }
+
+  searchStockAnalystInstruments(query: string): void {
+    this.stockAnalystSymbol.set(query);
+    if (this.stockAnalystSearchTimer) clearTimeout(this.stockAnalystSearchTimer);
+    this.stockAnalystSearchResults.set([]);
+    const normalized = query.trim();
+    const requestId = ++this.stockAnalystSearchRequestId;
+    if (normalized.length < 2) {
+      this.stockAnalystSearchResults.set([]);
+      return;
+    }
+    this.stockAnalystSearchTimer = setTimeout(() => {
+      void this.api.searchStockAnalystInstruments(normalized)
+        .then(response => {
+          if (requestId === this.stockAnalystSearchRequestId && this.stockAnalystSymbol().trim() === normalized) {
+            this.stockAnalystSearchResults.set(response.instruments);
+          }
+        })
+        .catch((error: unknown) => {
+          if (requestId === this.stockAnalystSearchRequestId) this.stockAnalystSearchResults.set([]);
+          if (requestId === this.stockAnalystSearchRequestId && error instanceof HttpErrorResponse) {
+            this.stockAnalystError.set('Stock suggestions are temporarily unavailable. You can still enter a supported symbol.');
+          }
+        });
+    }, 250);
+  }
+
+  selectStockAnalystInstrument(instrument: StockAnalystInstrument): void {
+    this.stockAnalystSymbol.set(instrument.symbol);
+    this.stockAnalystExchange.set(instrument.exchange);
+    this.stockAnalystSearchResults.set([]);
+    this.stockAnalystError.set('');
+  }
+
+  setStockAnalystStrategy(value: string): void {
+    if (value === 'intraday' || value === 'swing' || value === 'equity' || value === 'long_term') {
+      this.stockAnalystStrategy.set(value);
+    }
+  }
+
+  selectAndAnalyzeStockStrategy(value: string): void {
+    if (this.stockAnalystLoading()) return;
+    this.setStockAnalystStrategy(value);
+    if (this.stockAnalystSymbol().trim()) {
+      this.stockAnalystQuestion.set(`Reassess this stock for the ${value.replace('_', ' ')} strategy.`);
+      void this.submitStockAnalystQuestion();
+    }
+  }
+
+  async submitStockAnalystQuestion(): Promise<void> {
+    if (this.stockAnalystLoading()) return;
+    const symbol = this.stockAnalystSymbol().trim().toUpperCase();
+    const question = this.stockAnalystQuestion().trim() || 'Analyze this stock using the selected strategy.';
+    if (!symbol) {
+      this.stockAnalystError.set('Enter or choose an NSE/BSE stock before starting the analysis.');
+      return;
+    }
+    const previousTurns = this.stockAnalystConversation()
+      .slice(-8)
+      .map(({ role, content }) => ({ role, content }));
+    this.stockAnalystConversation.update(messages => [
+      ...messages,
+      { role: 'user', content: question, createdAt: new Date() }
+    ]);
+    this.stockAnalystQuestion.set('');
+    this.stockAnalystError.set('');
+    this.stockAnalystLoading.set(true);
+    try {
+      const analysis = await this.api.analyzeStockForChat({
+        symbol,
+        exchange: this.stockAnalystExchange(),
+        strategy: this.stockAnalystStrategy(),
+        question,
+        conversation: previousTurns
+      });
+      this.stockAnalystAnalysis.set(analysis);
+      this.stockAnalystConversation.update(messages => [
+        ...messages,
+        { role: 'assistant', content: analysis.assistant_message, createdAt: new Date(analysis.analyzed_at) }
+      ]);
+    } catch (error: unknown) {
+      const message = error instanceof HttpErrorResponse && typeof error.error?.detail === 'string'
+        ? error.error.detail
+        : 'The analysis could not be completed. Check the API and market-data connection, then try again.';
+      this.stockAnalystError.set(message);
+      this.stockAnalystConversation.update(messages => [
+        ...messages,
+        { role: 'assistant', content: message, createdAt: new Date() }
+      ]);
+    } finally {
+      this.stockAnalystLoading.set(false);
     }
   }
 
