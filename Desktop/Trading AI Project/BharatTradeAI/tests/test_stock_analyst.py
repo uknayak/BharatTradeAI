@@ -27,6 +27,17 @@ def _daily_chart_result():
     }
 
 
+def _empty_fundamental_response():
+    return {
+        "status": "no_data",
+        "provider": "Yahoo Finance fundamentals timeseries",
+        "retrieved_at": None,
+        "series": {},
+        "missing_series": [],
+        "message": "No financial statements in this test.",
+    }
+
+
 def test_analyze_stock_returns_grounded_technical_and_strategy_results(monkeypatch):
     instrument = {
         "symbol": "RELIANCE",
@@ -49,6 +60,7 @@ def test_analyze_stock_returns_grounded_technical_and_strategy_results(monkeypat
         },
     )
     monkeypatch.setattr(stock_analyst, "_fetch_chart_result", lambda *_args, **_kwargs: chart)
+    monkeypatch.setattr(stock_analyst, "fetch_yahoo_fundamentals", lambda *_args, **_kwargs: _empty_fundamental_response())
     monkeypatch.setattr(stock_analyst, "_company_news", lambda *_: {
         "status": "no_data",
         "lookback_days": 7,
@@ -95,6 +107,8 @@ def test_analyze_stock_returns_grounded_technical_and_strategy_results(monkeypat
     assert {item["strategy"] for item in response["strategy_comparison"]} == set(stock_analyst.STRATEGIES)
     assert response["prediction"]["bullish_probability"] is None
     assert response["prediction"]["sideways_probability"] is None
+    assert response["prediction"]["model_status"] == "not_trained"
+    assert response["prediction"]["message"] == "No validated model is stored."
     assert response["final_decision"]["label"] in {"BUY", "HOLD", "AVOID"}
     assert response["strategy"]["technical_reference_plan"]["type"].startswith("ATR-based")
     assert response["analysis_log"]["stages"][-1]["stage"] == "gemma_evidence_selection"
@@ -113,6 +127,106 @@ def test_long_term_recommendation_is_not_rated_without_statement_fundamentals(mo
 
     assert assessment["recommendation"] == "NOT RATED"
     assert assessment["suitability"] == "insufficient_fundamental_evidence"
+
+
+def test_fundamental_statements_enable_equity_and_long_term_assessments():
+    statement_data = {
+        "status": "ready",
+        "provider": "Yahoo Finance fundamentals timeseries",
+        "retrieved_at": "2026-12-09T10:00:00+00:00",
+        "series": {
+            "annualOperatingRevenue": [
+                {"as_of_date": "2024-03-31", "value": 1000},
+                {"as_of_date": "2025-03-31", "value": 1200},
+            ],
+            "annualNetIncome": [
+                {"as_of_date": "2024-03-31", "value": 100},
+                {"as_of_date": "2025-03-31", "value": 140},
+            ],
+            "annualStockholdersEquity": [
+                {"as_of_date": "2024-03-31", "value": 600},
+                {"as_of_date": "2025-03-31", "value": 700},
+            ],
+            "annualTotalDebt": [
+                {"as_of_date": "2024-03-31", "value": 120},
+                {"as_of_date": "2025-03-31", "value": 100},
+            ],
+            "annualEBIT": [
+                {"as_of_date": "2024-03-31", "value": 150},
+                {"as_of_date": "2025-03-31", "value": 180},
+            ],
+            "annualOperatingCashFlow": [
+                {"as_of_date": "2024-03-31", "value": 120},
+                {"as_of_date": "2025-03-31", "value": 160},
+            ],
+            "quarterlyOperatingRevenue": [
+                {"as_of_date": "2025-06-30", "value": 300},
+                {"as_of_date": "2025-09-30", "value": 330},
+            ],
+            "quarterlyNetIncome": [
+                {"as_of_date": "2025-06-30", "value": 30},
+                {"as_of_date": "2025-09-30", "value": 40},
+            ],
+            "quarterlyEBIT": [],
+            "quarterlyStockholdersEquity": [],
+            "quarterlyTotalDebt": [],
+        },
+    }
+
+    fundamentals = stock_analyst._fundamental_analysis(
+        {
+            "epsTrailingTwelveMonths": 5,
+            "bookValue": 40,
+            "marketCap": 2000,
+        },
+        100,
+        statement_data,
+    )
+    technical = {
+        "indicators": {"atr_14": 2, "intraday_atr_14": None, "support_20": 95},
+        "signals": [],
+        "status": "ready",
+    }
+    prediction = {
+        "forecasts": {
+            "30d": {
+                "status": "ready",
+                "upward_probability": 0.7,
+                "expected_price": 110,
+                "expected_price_range": {"low": 105, "high": 115},
+            }
+        }
+    }
+
+    equity = stock_analyst._strategy_assessment("equity", 100, technical, fundamentals, prediction)
+    equity_without_forecast = stock_analyst._strategy_assessment("equity", 100, technical, fundamentals, None)
+    long_term = stock_analyst._strategy_assessment("long_term", 100, technical, fundamentals, prediction)
+
+    assert fundamentals["financial_health"]["status"] == "ready"
+    assert fundamentals["financial_health"]["score"] == 100
+    assert abs(fundamentals["metrics"]["growth"]["revenue"] - 20) < 0.001
+    assert equity["recommendation"] == "BUY"
+    assert equity["market_forecast"]["expected_price_range"]["high"] == 115
+    assert equity_without_forecast["recommendation"] == "BUY"
+    assert equity_without_forecast["suitability"] == "fundamental_screen_only_forecast_unavailable"
+    assert long_term["recommendation"] == "BUY"
+    assert long_term["market_forecast"]["status"] == "not_modelled"
+
+    limited_statements = {
+        **statement_data,
+        "series": {
+            name: rows
+            for name, rows in statement_data["series"].items()
+            if name != "annualEBIT"
+        },
+    }
+    limited_fundamentals = stock_analyst._fundamental_analysis(
+        {"epsTrailingTwelveMonths": 5, "bookValue": 40, "marketCap": 2000},
+        100,
+        limited_statements,
+    )
+    assert limited_fundamentals["financial_health"]["status"] == "ready"
+    assert limited_fundamentals["metrics"]["roce"] is None
 
 
 def test_search_returns_active_bse_equities_from_the_instrument_store(monkeypatch):
@@ -141,6 +255,7 @@ def test_search_returns_active_bse_equities_from_the_instrument_store(monkeypatc
     db.commit()
     db.close()
     monkeypatch.setattr(stock_analyst, "SessionLocal", sessions)
+    monkeypatch.setattr(stock_analyst, "get_nse_equity_catalog", lambda: ([], {}))
 
     assert stock_analyst.search_analyst_instruments("SAMP") == [
         {"symbol": "SAMPLE", "name": "SAMPLE", "exchange": "BSE"}
@@ -163,6 +278,7 @@ def test_analysis_uses_latest_daily_close_when_live_quote_is_unavailable(monkeyp
         lambda *_args, **_kwargs: (_ for _ in ()).throw(requests.ConnectionError("provider unavailable")),
     )
     monkeypatch.setattr(stock_analyst, "_fetch_chart_result", lambda *_args, **_kwargs: chart)
+    monkeypatch.setattr(stock_analyst, "fetch_yahoo_fundamentals", lambda *_args, **_kwargs: _empty_fundamental_response())
     monkeypatch.setattr(stock_analyst, "_company_news", lambda *_: {
         "status": "no_data",
         "lookback_days": 7,
@@ -240,6 +356,7 @@ def test_company_news_question_uses_cited_rag_answer_without_second_model_answer
         },
     )
     monkeypatch.setattr(stock_analyst, "_fetch_chart_result", lambda *_args, **_kwargs: _daily_chart_result())
+    monkeypatch.setattr(stock_analyst, "fetch_yahoo_fundamentals", lambda *_args, **_kwargs: _empty_fundamental_response())
     monkeypatch.setattr(stock_analyst, "_company_news", lambda *_: {
         "status": "no_data",
         "lookback_days": 7,

@@ -11,9 +11,10 @@
       <button type="button" [class.active]="section() === 'stock'" (click)="setSection('stock')"><span class="nav-index">03</span> Stock</button>
       <button type="button" [class.active]="section() === 'ai-picks'" (click)="setSection('ai-picks')"><span class="nav-index">04</span> AI Stock Picks</button>
       <button type="button" [class.active]="section() === 'analyst-chat'" (click)="setSection('analyst-chat')"><span class="nav-index">05</span> Stock Analyst Chat</button>
-      <button type="button" [class.active]="section() === 'ipos'" (click)="setSection('ipos')"><span class="nav-index">06</span> IPO market</button>
-      <button type="button" [class.active]="section() === 'account'" (click)="setSection('account')"><span class="nav-index">07</span> Account data</button>
-      <button type="button" [class.active]="section() === 'system'" (click)="setSection('system')"><span class="nav-index">08</span> System health</button>
+      <button type="button" [class.active]="section() === 'trading-alerts'" (click)="setSection('trading-alerts')"><span class="nav-index">06</span> Trading Alerts System</button>
+      <button type="button" [class.active]="section() === 'ipos'" (click)="setSection('ipos')"><span class="nav-index">07</span> IPO market</button>
+      <button type="button" [class.active]="section() === 'account'" (click)="setSection('account')"><span class="nav-index">08</span> Account data</button>
+      <button type="button" [class.active]="section() === 'system'" (click)="setSection('system')"><span class="nav-index">09</span> System health</button>
     </nav>
     <div class="sidebar-bottom">
       <div class="connection-line"><span class="live-dot" [class.offline]="!health()"></span> API {{ health()?.status ?? 'checking' }}</div>
@@ -34,8 +35,8 @@
       <section class="page-heading">
         <div>
           <p class="eyebrow">BHARATTRADE AI <span>·</span> OPERATIONS CONSOLE</p>
-          <h1>{{ section() === 'overview' ? 'Market operations' : section() === 'news' ? 'News intelligence' : section() === 'stock' ? 'Stock market' : section() === 'ai-picks' ? 'AI Stock Picks' : section() === 'analyst-chat' ? 'Stock Analyst Chat' : section() === 'ipos' ? 'IPO market' : section() === 'account' ? 'Broker account' : 'System health' }}</h1>
-          <p class="heading-copy">{{ section() === 'overview' ? 'A clear view of service readiness and connected account data.' : section() === 'news' ? 'Recent business headlines with transparent, descriptive sentiment.' : section() === 'stock' ? 'NIFTY indices and NSE equity quote snapshots from Yahoo Finance.' : section() === 'ai-picks' ? 'Live market quotes and company news with model probabilities shown only after validation.' : section() === 'analyst-chat' ? 'Ask clear questions about a supported NSE/BSE stock using sourced market evidence.' : section() === 'ipos' ? 'Track Indian IPO timelines, price bands, subscriptions, GMP, deals, and listing outcomes.' : section() === 'account' ? 'Read-only account data available from your configured broker.' : 'Live dependency checks from the running API.' }}</p>
+          <h1>{{ section() === 'overview' ? 'Market operations' : section() === 'news' ? 'News intelligence' : section() === 'stock' ? 'Stock market' : section() === 'ai-picks' ? 'AI Stock Picks' : section() === 'analyst-chat' ? 'Stock Analyst Chat' : section() === 'trading-alerts' ? 'Trading Alerts System' : section() === 'ipos' ? 'IPO market' : section() === 'account' ? 'Broker account' : 'System health' }}</h1>
+          <p class="heading-copy">{{ section() === 'overview' ? 'A clear view of service readiness and connected account data.' : section() === 'news' ? 'Recent business headlines with transparent, descriptive sentiment.' : section() === 'stock' ? 'NIFTY indices and NSE equity quote snapshots from Yahoo Finance.' : section() === 'ai-picks' ? 'Live market quotes and company news with model probabilities shown only after validation.' : section() === 'analyst-chat' ? 'Ask clear questions about a supported NSE/BSE stock using sourced market evidence.' : section() === 'trading-alerts' ? 'Manage consent-based daily alerts using free Gmail and manual WhatsApp delivery.' : section() === 'ipos' ? 'Track Indian IPO timelines, price bands, subscriptions, GMP, deals, and listing outcomes.' : section() === 'account' ? 'Read-only account data available from your configured broker.' : 'Live dependency checks from the running API.' }}</p>
         </div>
         @if (lastUpdated(); as updated) {
           <div class="updated-at"><span>LAST CHECK</span><strong>{{ updated | date:'HH:mm:ss' }}</strong></div>
@@ -239,7 +240,7 @@
             <button type="button" role="tab" aria-selected="true" class="selected">Live</button>
           </div>
           <div class="stock-toolbar panel">
-            <div><p class="eyebrow">YAHOO FINANCE · PUBLIC QUOTE SNAPSHOT</p><h2>Market data</h2><p>NIFTY 50, Bank Nifty and a starter watchlist of NSE large-cap stocks. Unofficial snapshots may be delayed; they are not exchange-guaranteed real-time data.</p></div>
+            <div><p class="eyebrow">YAHOO FINANCE · PUBLIC QUOTE SNAPSHOT</p><h2>Market data</h2><p>NIFTY 50, Bank Nifty and a default NSE watchlist, with on-demand search across the official NSE EQ-series stock catalog. Unofficial snapshots may be delayed; they are not exchange-guaranteed real-time data.</p></div>
             <button type="button" class="secondary-button" [disabled]="stockLoading()" (click)="loadStockQuotes()"><span [class.spinning]="stockLoading()">↻</span> Refresh quotes</button>
           </div>
 
@@ -288,15 +289,31 @@
             </section>
 
             <section class="stock-list-panel panel">
-              <div class="stock-list-heading"><div><p class="eyebrow">NSE EQUITIES · {{ filteredStockRows.length }} OF {{ stockRows.length }} SYMBOLS</p><h2>Large-cap watchlist</h2></div><span class="stock-refresh-note">Auto-refresh · 60 sec</span></div>
+              <div class="stock-list-heading"><div><p class="eyebrow">NSE EQ-SERIES MASTER · LIVE SEARCH</p><h2>Explore NSE stocks</h2></div><span class="stock-refresh-note">Watchlist auto-refresh · 60 sec</span></div>
               <div class="market-filter-row">
-                <label>Find symbol/company <input type="search" [value]="stockSearch()" (input)="updateStockSearch($any($event.target).value)" placeholder="e.g. HDFCBANK"></label>
+                <label>Search all NSE symbols <input type="search" [value]="stockSearch()" (input)="updateStockSearch($any($event.target).value)" placeholder="e.g. HINDALCO or Hindalco Industries"></label>
                 <label>Chart symbol
                   <select [value]="selectedStockSymbol()" (change)="setSelectedStockSymbol($any($event.target).value)">
                     @for (quote of filteredStockRows; track quote.symbol) { <option [value]="quote.symbol">{{ quote.symbol }} · {{ quote.name }}</option> }
                   </select>
                 </label>
               </div>
+              @if (stockCatalogLoading()) { <div class="empty-state">Searching the official NSE equity master…</div> }
+              @if (stockCatalogError()) { <div class="notice notice-warning" role="status">{{ stockCatalogError() }}</div> }
+              @if (stockCatalogNotice()) { <div class="notice notice-warning" role="status">{{ stockCatalogNotice() }}</div> }
+              @if (stockCatalogResults().length) {
+                <div class="stock-catalog-results" aria-label="NSE equity search results">
+                  <div class="stock-catalog-heading"><strong>{{ stockCatalogTotal() | number }} matching NSE shares</strong><span>Quotes load only when requested</span></div>
+                  @for (instrument of stockCatalogResults(); track instrument.symbol) {
+                    <div class="stock-catalog-row">
+                      <div><strong>{{ instrument.symbol }}</strong><span>{{ instrument.name }}</span></div>
+                      <button type="button" class="secondary-button" [disabled]="stockQuoteLoadingSymbol() === instrument.symbol" (click)="loadCatalogStockQuote(instrument)">
+                        {{ stockQuoteLoadingSymbol() === instrument.symbol ? 'Loading quote…' : 'Get live quote' }}
+                      </button>
+                    </div>
+                  }
+                </div>
+              }
               <div class="table-scroll stock-table-scroll"><table class="stock-table"><thead><tr><th>Company</th><th>Last price</th><th>Change</th><th>Open</th><th>Day high</th><th>Day low</th><th>Prev. close</th><th>Volume</th><th>Provider time / status</th></tr></thead><tbody>
                 @for (quote of filteredStockRows; track quote.symbol) {
                   <tr>
@@ -363,6 +380,7 @@
                   autocomplete="off"
                   placeholder="Search: Reliance, TCS, INFY…"
                   [value]="stockAnalystSymbol()"
+                  [disabled]="stockAnalystLoading() || stockAnalystTraining()"
                   (input)="searchStockAnalystInstruments($any($event.target).value)"
                   [attr.aria-expanded]="stockAnalystSearchResults().length > 0"
                   aria-controls="stock-analyst-suggestions"
@@ -378,12 +396,12 @@
                 }
               </label>
               <label>Exchange
-                <select [value]="stockAnalystExchange()" (change)="stockAnalystExchange.set($any($event.target).value)">
+                <select [value]="stockAnalystExchange()" [disabled]="stockAnalystLoading() || stockAnalystTraining()" (change)="stockAnalystExchange.set($any($event.target).value)">
                   <option value="NSE">NSE</option><option value="BSE">BSE</option>
                 </select>
               </label>
               <label>Analysis strategy
-                <select [value]="stockAnalystStrategy()" [disabled]="stockAnalystLoading()" (change)="setStockAnalystStrategy($any($event.target).value)">
+                <select [value]="stockAnalystStrategy()" [disabled]="stockAnalystLoading() || stockAnalystTraining()" (change)="setStockAnalystStrategy($any($event.target).value)">
                   <option value="intraday">Intraday</option>
                   <option value="swing">Swing trading</option>
                   <option value="equity">Equity trading</option>
@@ -397,12 +415,13 @@
                 maxlength="500"
                 placeholder="Example: Explain the trend and the main risks in simple language."
                 [value]="stockAnalystQuestion()"
+                [disabled]="stockAnalystLoading() || stockAnalystTraining()"
                 (input)="stockAnalystQuestion.set($any($event.target).value)"></textarea>
             </label>
             <div class="analyst-composer-footer">
               <span>Follow-up questions keep the selected stock and strategy in context.</span>
-              <button type="submit" class="primary-button" [disabled]="stockAnalystLoading()">
-                {{ stockAnalystLoading() ? 'Gathering market evidence…' : stockAnalystAnalysis() ? 'Ask / refresh analysis' : 'Analyze stock' }}
+              <button type="submit" class="primary-button" [disabled]="stockAnalystLoading() || stockAnalystTraining()">
+                {{ stockAnalystLoading() ? 'Gathering market evidence…' : stockAnalystTraining() ? 'Training model…' : stockAnalystAnalysis() ? 'Ask / refresh analysis' : 'Analyze stock' }}
               </button>
             </div>
           </form>
@@ -485,14 +504,49 @@
                   <div class="analyst-section-heading"><div><p class="eyebrow">03 · COMPANY HEALTH</p><h2>Fundamentals</h2></div><span>{{ analysis.fundamental_analysis.status | titlecase }}</span></div>
                   <p>{{ analysis.fundamental_analysis.message ?? 'Fundamental metrics returned by the source are listed; missing fields are not estimated.' }}</p>
                   <div class="analyst-fundamental-grid">
-                    <div><small>EPS</small><strong>{{ analysis.fundamental_analysis.metrics.eps === null ? 'Unavailable' : (analysis.fundamental_analysis.metrics.eps | number:'1.2-2') }}</strong></div>
+                    <div><small>Annual revenue</small><strong>{{ analysis.fundamental_analysis.metrics.revenue === null ? 'Unavailable' : (analysis.fundamental_analysis.metrics.revenue | number:'1.0-0') + ' INR' }}</strong></div>
+                    <div><small>Annual net profit</small><strong>{{ analysis.fundamental_analysis.metrics.profit === null ? 'Unavailable' : (analysis.fundamental_analysis.metrics.profit | number:'1.0-0') + ' INR' }}</strong></div>
+                    <div><small>EPS (TTM)</small><strong>{{ analysis.fundamental_analysis.metrics.eps === null ? 'Unavailable' : (analysis.fundamental_analysis.metrics.eps | number:'1.2-2') }}</strong></div>
                     <div><small>P/E</small><strong>{{ analysis.fundamental_analysis.metrics.valuation.pe === null ? 'Unavailable' : (analysis.fundamental_analysis.metrics.valuation.pe | number:'1.2-2') }}</strong></div>
                     <div><small>P/B</small><strong>{{ analysis.fundamental_analysis.metrics.valuation.pb === null ? 'Unavailable' : (analysis.fundamental_analysis.metrics.valuation.pb | number:'1.2-2') }}</strong></div>
-                    <div><small>Revenue / profit</small><strong>{{ analysis.fundamental_analysis.metrics.revenue === null || analysis.fundamental_analysis.metrics.profit === null ? 'Unavailable' : 'Available' }}</strong></div>
+                    <div><small>Revenue / profit growth</small><strong>{{ analysis.fundamental_analysis.metrics.growth?.revenue === null || analysis.fundamental_analysis.metrics.growth?.revenue === undefined || analysis.fundamental_analysis.metrics.growth?.profit === null || analysis.fundamental_analysis.metrics.growth?.profit === undefined ? 'Unavailable' : (analysis.fundamental_analysis.metrics.growth?.revenue | number:'1.1-1') + '% / ' + (analysis.fundamental_analysis.metrics.growth?.profit | number:'1.1-1') + '%' }}</strong></div>
                     <div><small>ROE / ROCE</small><strong>{{ analysis.fundamental_analysis.metrics.roe === null || analysis.fundamental_analysis.metrics.roce === null ? 'Unavailable' : (analysis.fundamental_analysis.metrics.roe | number:'1.1-1') + '% / ' + (analysis.fundamental_analysis.metrics.roce | number:'1.1-1') + '%' }}</strong></div>
                     <div><small>Debt / equity</small><strong>{{ analysis.fundamental_analysis.metrics.debt_to_equity === null ? 'Unavailable' : (analysis.fundamental_analysis.metrics.debt_to_equity | number:'1.2-2') }}</strong></div>
+                    <div><small>Operating cash flow</small><strong>{{ analysis.fundamental_analysis.metrics.operating_cash_flow === null ? 'Unavailable' : (analysis.fundamental_analysis.metrics.operating_cash_flow | number:'1.0-0') + ' INR' }}</strong></div>
                   </div>
-                  <p class="analyst-source-note">Source: {{ analysis.fundamental_analysis.source }}. Statements and peer comparisons are not available in the configured Yahoo chart feed.</p>
+                  @if (analysis.fundamental_analysis.financial_health.status === 'ready') {
+                    <div class="analyst-financial-score">
+                      <strong>{{ analysis.fundamental_analysis.financial_health.score }}/100 · {{ analysis.fundamental_analysis.financial_health.label | titlecase }}</strong>
+                      <span>{{ analysis.fundamental_analysis.financial_health.rationale }}</span>
+                      <div class="analyst-score-components">
+                        @for (component of analysis.fundamental_analysis.financial_health.score_components | keyvalue; track component.key) {
+                          <span>{{ component.key.replaceAll('_', ' ') | titlecase }} · {{ component.value.score === null ? 'not scored' : component.value.score + '/' + component.value.maximum + ' points' }}</span>
+                        }
+                      </div>
+                      <small>Latest annual period {{ analysis.fundamental_analysis.financial_health.latest_annual_period }} · latest quarter {{ analysis.fundamental_analysis.financial_health.latest_quarter_period }}</small>
+                    </div>
+                  }
+                  @if (analysis.fundamental_analysis.annual_history.length) {
+                    <details class="analyst-financial-history">
+                      <summary>Annual revenue & profit history · {{ analysis.fundamental_analysis.annual_history.length }} periods</summary>
+                      <div class="table-scroll"><table><thead><tr><th>Fiscal period</th><th>Revenue (INR)</th><th>Net profit (INR)</th></tr></thead><tbody>
+                        @for (period of analysis.fundamental_analysis.annual_history; track period.period) {
+                          <tr><td>{{ period.period }}</td><td>{{ period.revenue === null ? '—' : (period.revenue | number:'1.0-0') }}</td><td>{{ period.net_profit === null ? '—' : (period.net_profit | number:'1.0-0') }}</td></tr>
+                        }
+                      </tbody></table></div>
+                    </details>
+                  }
+                  @if (analysis.fundamental_analysis.quarterly_history.length) {
+                    <details class="analyst-financial-history">
+                      <summary>Quarterly revenue & profit history · {{ analysis.fundamental_analysis.quarterly_history.length }} periods</summary>
+                      <div class="table-scroll"><table><thead><tr><th>Quarter end</th><th>Revenue (INR)</th><th>Net profit (INR)</th></tr></thead><tbody>
+                        @for (period of analysis.fundamental_analysis.quarterly_history; track period.period) {
+                          <tr><td>{{ period.period }}</td><td>{{ period.revenue === null ? '—' : (period.revenue | number:'1.0-0') }}</td><td>{{ period.net_profit === null ? '—' : (period.net_profit | number:'1.0-0') }}</td></tr>
+                        }
+                      </tbody></table></div>
+                    </details>
+                  }
+                  <p class="analyst-source-note">Source: {{ analysis.fundamental_analysis.source }} · Retrieved {{ analysis.fundamental_analysis.retrieved_at ? (analysis.fundamental_analysis.retrieved_at | date:'dd MMM y, HH:mm':'Asia/Kolkata') + ' IST' : 'unavailable' }}. Peer comparison and sector-adjusted valuation are not available.</p>
                 </section>
 
                 <section class="analyst-report-section panel">
@@ -519,7 +573,7 @@
               </div>
 
               <section class="analyst-report-section panel">
-                <div class="analyst-section-heading"><div><p class="eyebrow">05 · STATISTICAL FORECAST</p><h2>AI prediction</h2></div><span>{{ analysis.prediction.status.replace('_', ' ') | titlecase }}</span></div>
+                <div class="analyst-section-heading"><div><p class="eyebrow">05 · STATISTICAL FORECAST</p><h2>AI prediction</h2></div><span>{{ analysis.prediction.status.replaceAll('_', ' ') | titlecase }}</span></div>
                 @if (analysis.prediction.bullish_probability !== null) {
                   <div class="analyst-probability-grid">
                     <div><small>Chance of an up move</small><strong>{{ analysis.prediction.bullish_probability * 100 | number:'1.1-1' }}%</strong></div>
@@ -540,14 +594,43 @@
                     </div>
                   }
                 } @else {
-                  <div class="analyst-unavailable-card"><strong>No validated probability is available</strong><p>{{ analysis.prediction.message }}</p><span>We do not convert technical signals into made-up percentages. Sideways probability is not produced by the current binary classifier.</span></div>
+                  <div class="analyst-unavailable-card">
+                    <strong>No validated probability is available</strong>
+                    <p>{{ analysis.prediction.message }}</p>
+                    @if (analysis.prediction.model_status === 'not_trained' || analysis.prediction.model_status === 'not_validated') {
+                      <span>{{ analysis.prediction.model_status === 'not_trained' ? 'The price history is available, but this stock has no saved trained model yet.' : 'The saved model did not pass all validation checks.' }}</span>
+                      <button type="button" class="secondary-button" [disabled]="stockAnalystTraining()" (click)="trainStockAnalystModel()">
+                        {{ stockAnalystTraining() ? 'Training and validating…' : analysis.prediction.model_status === 'not_trained' ? 'Train and validate this stock' : 'Re-train and validate this stock' }}
+                      </button>
+                    } @else if (analysis.prediction.model_status === 'stale_data') {
+                      <span>Refresh this stock’s daily history in AI Stock Picks, then run the analysis again.</span>
+                    } @else if (analysis.prediction.model_status === 'insufficient_data') {
+                      <span>More usable daily history is required before this model can be trained and validated.</span>
+                    } @else {
+                      <span>Check the model status and analysis log below. A probability is shown only when model validation passes.</span>
+                    }
+                    @if (analysis.prediction.market_data; as modelData) {
+                      <small>Model data: {{ modelData.status.replaceAll('_', ' ') }} · {{ modelData.sample_count }} daily candles · latest {{ modelData.latest_market_time ? (modelData.latest_market_time | date:'dd MMM y':'Asia/Kolkata') : 'timestamp unavailable' }}</small>
+                    }
+                    <span>We do not convert technical signals into made-up percentages. Sideways probability is not produced by the current binary classifier.</span>
+                  </div>
                 }
+                @if (stockAnalystTrainingNotice()) { <p class="analyst-training-notice" role="status">{{ stockAnalystTrainingNotice() }}</p> }
                 @if (analysis.prediction.limitations) { <p class="analyst-source-note">{{ analysis.prediction.limitations }}</p> }
               </section>
 
               <section class="analyst-report-section panel">
                 <div class="analyst-section-heading"><div><p class="eyebrow">06 · STRATEGY PLAN</p><h2>{{ analysis.strategy.label }} view</h2></div><span>Holding period · {{ analysis.strategy.expected_holding_period }}</span></div>
                 <div class="analyst-strategy-callout"><strong>{{ analysis.strategy.recommendation }}</strong><p>{{ analysis.strategy.reason }}</p><small>Suitability: {{ analysis.strategy.suitability.replace('_', ' ') }}</small></div>
+                @if (analysis.strategy.market_forecast; as marketForecast) {
+                  <div class="analyst-strategy-callout">
+                    <strong>{{ marketForecast.horizon }} market outlook</strong>
+                    @if (marketForecast.status === 'ready' && marketForecast.expected_price_range) {
+                      <p>{{ (marketForecast.upward_probability ?? 0) * 100 | number:'1.1-1' }}% modelled upward probability · expected range {{ marketForecast.expected_price_range.low | currency:'INR':'symbol':'1.2-2' }}–{{ marketForecast.expected_price_range.high | currency:'INR':'symbol':'1.2-2' }}.</p>
+                      <small>Chronological out-of-sample model; this does not predict a multi-year price or guarantee future performance.</small>
+                    } @else { <p>{{ marketForecast.message ?? 'No validated price forecast is available for this horizon.' }}</p> }
+                  </div>
+                }
                 @if (analysis.strategy.technical_reference_plan; as plan) {
                   <div class="analyst-plan-grid">
                     <div><small>Entry reference</small><strong>{{ plan.entry_range.low | currency:'INR':'symbol':'1.2-2' }} – {{ plan.entry_range.high | currency:'INR':'symbol':'1.2-2' }}</strong></div>
@@ -724,13 +807,13 @@
           @if (aiPredictionError()) { <div class="notice notice-error" role="alert">{{ aiPredictionError() }}</div> }
 
           <section class="ai-picks-toolbar panel" aria-label="AI Stock Picks filters">
-            <div class="ai-picks-toolbar-heading"><div><p class="eyebrow">NIFTY 50 UNIVERSE · {{ stockQuotes()?.provider ?? 'Yahoo Finance' }}</p><h2>Live stock analysis</h2><p class="ai-model-status">{{ aiPredictionList()?.notice ?? 'Waiting for live quotes and saved-model validation status.' }} Each of the 50 stocks is listed; probabilities appear only after its own model passes validation.</p></div><span class="ai-pick-count">{{ filteredAiStockPicks.length }} / {{ aiStockPicks.length }} stocks</span></div>
+            <div class="ai-picks-toolbar-heading"><div><p class="eyebrow">EXPANDED NSE STOCK UNIVERSE · {{ stockQuotes()?.provider ?? 'Yahoo Finance' }}</p><h2>Live stock analysis</h2><p class="ai-model-status">{{ aiPredictionList()?.notice ?? 'Waiting for live quotes and saved-model validation status.' }} Add stocks from the NSE catalog below; probabilities appear only after each stock has enough fresh history and its own model passes validation.</p></div><span class="ai-pick-count">{{ filteredAiStockPicks.length }} / {{ aiStockPicks.length }} stocks</span></div>
             <div class="market-freshness-line">
               <span>Yahoo Finance prices available · {{ aiQuotesWithPriceCount }} / {{ aiStockPicks.length }}</span>
               @if (stockQuotes()?.warnings?.length) { <span>{{ stockQuotes()!.warnings.length }} symbol quotes unavailable; those stocks remain listed without a price.</span> }
             </div>
             <div class="ai-news-actions">
-              <button type="button" class="primary-button" [disabled]="aiModelTraining() || aiPredictionLoading() || aiOpportunitiesLoading() || aiHistorySyncing() || stockLoading()" (click)="trainAiStockModels()"><span [class.spinning]="aiModelTraining()">↻</span> {{ aiModelTraining() ? 'Training NIFTY 50 models' : 'Train missing NIFTY 50 models' }}</button>
+              <button type="button" class="primary-button" [disabled]="aiModelTraining() || aiPredictionLoading() || aiOpportunitiesLoading() || aiHistorySyncing() || stockLoading()" (click)="trainAiStockModels()"><span [class.spinning]="aiModelTraining()">↻</span> {{ aiModelTraining() ? 'Training core universe' : 'Train missing core models' }}</button>
               @if (aiModelTraining()) { <span class="ai-model-status" role="status">Training and validating stocks one by one. This may take a while; no probabilities are shown until each model passes.</span> }
               @else { <span class="ai-model-status">New stocks need sufficient stored daily history first. Use “Sync daily history”, then train; stocks with insufficient or stale data stay unvalidated.</span> }
             </div>
@@ -754,6 +837,26 @@
             </div>
           </section>
 
+          <section class="ai-universe-browser panel">
+            <div><p class="eyebrow">EXPANDED NSE UNIVERSE</p><h2>Search more listed stocks</h2><p>Search the NSE EQ-series catalog and add a stock to this view. Quotes are fetched only on demand; predictions and alerts still require fresh history and a model that passes validation.</p></div>
+            <label>Stock symbol or company
+              <input type="search" [value]="aiUniverseSearchQuery()" (input)="searchAiUniverse($any($event.target).value)" placeholder="e.g. HINDALCO or Hindalco Industries">
+            </label>
+            @if (aiUniverseSearchLoading()) { <div class="ai-universe-feedback">Searching NSE listings…</div> }
+            @if (aiUniverseSearchError()) { <div class="notice notice-warning" role="status">{{ aiUniverseSearchError() }}</div> }
+            @if (aiUniverseSearchNotice()) { <div class="notice notice-warning" role="status">{{ aiUniverseSearchNotice() }}</div> }
+            @if (aiUniverseSearchResults().length) {
+              <div class="ai-universe-results">
+                @for (instrument of aiUniverseSearchResults(); track instrument.symbol) {
+                  <div class="ai-universe-result">
+                    <span><strong>{{ instrument.symbol }}</strong><small>{{ instrument.name }}</small></span>
+                    <button type="button" class="secondary-button" [disabled]="aiModelTraining() || aiPredictionLoading()" (click)="addAiUniverseStock(instrument)">Add to AI analysis</button>
+                  </div>
+                }
+              </div>
+            }
+          </section>
+
           @if (filteredAiStockPicks.length) {
             <section class="ai-pick-cards" aria-label="Live AI Stock Picks">
               @for (pick of filteredAiStockPicks; track pick.id) {
@@ -762,18 +865,21 @@
                 @let companyNews = aiPickCompanyNews(pick.symbol);
                 <button type="button" class="ai-pick-card panel" [class.ai-pick-selected]="selectedAiStockPick?.id === pick.id" [attr.aria-pressed]="selectedAiStockPick?.id === pick.id" (click)="selectAiStockPick(pick.id)">
                   <span class="ai-pick-card-top"><span class="ai-pick-exchange">{{ pick.exchange }} · {{ stockQuotes()?.provider ?? 'MARKET FEED' }}</span><span class="ai-pick-sector">{{ pick.sector ?? 'Sector not configured' }}</span></span>
-                  <span class="ai-pick-company">{{ pick.companyName }} · {{ prediction?.trend_classification ?? 'TREND NOT VALIDATED' }}</span>
+                  <span class="ai-pick-company">{{ pick.companyName }} · {{ aiPickForecastLabel(prediction) }}</span>
                   <span class="ai-pick-symbol">{{ pick.exchange }}: {{ pick.symbol }}</span>
                   <span class="ai-pick-prices"><strong>{{ quote?.lastPrice === null || quote?.lastPrice === undefined ? 'Quote unavailable' : (quote?.lastPrice | currency:'INR':'symbol':'1.2-2') }}</strong><span [class.stock-up]="(quote?.changePct ?? 0) >= 0" [class.stock-down]="(quote?.changePct ?? 0) < 0"><small>TODAY</small> {{ quote?.changePct === null || quote?.changePct === undefined ? '—' : (quote!.changePct! > 0 ? '+' : '') + (quote!.changePct! | number:'1.2-2') + '%' }}</span></span>
                   <span class="ai-pick-live-time">Quote time · {{ quote?.timestamp ? (quote?.timestamp | date:'dd MMM, HH:mm:ss':'Asia/Kolkata') + ' IST' : (quote?.timestampStatus === 'future_timestamp' && quote?.providerTimestamp ? 'provider time unverified: ' + (quote?.providerTimestamp | date:'dd MMM, HH:mm:ss':'Asia/Kolkata') + ' IST' : 'unavailable') }}{{ quote?.timestampStatus === 'clock_skew' ? ' · provider clock adjusted' : '' }}</span>
                   @if (quote?.timestampStatus === 'future_timestamp') { <span class="ai-pick-live-warning">Yahoo timestamp is ahead of the server; verify this snapshot before trading.</span> }
                   <span class="ai-pick-metrics">
-                    <span><small>Validated model</small><strong class="ai-pick-direction" [class.direction-up]="prediction?.direction === 'UP'" [class.direction-down]="prediction?.direction === 'DOWN'">{{ prediction?.status === 'ready' ? prediction?.direction : (prediction?.validation_status ?? 'loading') }}</strong></span>
-                    <span><small>Upward probability</small><strong>{{ prediction?.status === 'ready' && prediction?.upward_probability !== undefined ? (prediction!.upward_probability! * 100 | number:'1.1-1') + '%' : 'Not validated' }}</strong></span>
+                    <span><small>Next-session model</small><strong class="ai-pick-direction" [class.direction-up]="prediction?.direction === 'UP'" [class.direction-down]="prediction?.direction === 'DOWN'">{{ prediction?.status === 'ready' ? prediction?.direction : (prediction?.validation_status ?? 'loading') }}</strong></span>
+                    <span><small>Next-session upward probability</small><strong>{{ prediction?.status === 'ready' && prediction?.upward_probability !== undefined ? (prediction!.upward_probability! * 100 | number:'1.1-1') + '%' : 'Not validated' }}</strong></span>
                   </span>
                   @if (prediction?.status === 'ready') { <span class="ai-pick-progress" aria-hidden="true"><span [style.width.%]="prediction!.upward_probability! * 100"></span></span> }
                   <span class="ai-pick-tags"><span class="ai-pick-risk" [class.risk-low]="prediction?.status === 'ready'">{{ prediction?.status === 'ready' ? (prediction?.probability_threshold_met ? '80%+ calibrated screen' : 'Validated model') : (prediction?.status ?? 'status pending') }}</span><span class="ai-pick-sentiment" [class.sentiment-positive]="companyNews?.sentiment === 'POSITIVE'" [class.sentiment-negative]="companyNews?.sentiment === 'NEGATIVE'">{{ companyNews?.sentiment ?? 'NO NEWS DATA' }} · {{ companyNews?.articleCount ?? 0 }} ARTICLES</span>@if (prediction?.recommendation; as action) { <span class="ai-pick-action" [class.action-buy]="action.label === 'BUY BIAS'" [class.action-avoid]="action.label === 'AVOID'">{{ action.label }}</span> }</span>
                   <span class="ai-pick-date">Model input date · {{ prediction?.last_market_time ? (prediction?.last_market_time | date:'dd MMM y':'Asia/Kolkata') : 'daily history unavailable' }}</span>
+                  @if (prediction?.status === 'ready' && !prediction?.trend_classification) {
+                    <span class="ai-pick-date">5-session trend unavailable · select this card to view its validation status and retrain</span>
+                  }
                 </button>
               }
             </section>
@@ -782,7 +888,7 @@
               @let selectedQuote = aiPickLiveQuote(pick);
               @let selectedPrediction = aiPickPrediction(pick.symbol);
               <section class="ai-pick-detail panel" aria-label="Live market and validated model analysis">
-                <div class="ai-pick-detail-heading"><div><p class="eyebrow">LIVE MARKET CONTEXT · MODEL STATUS</p><h2>{{ pick.companyName }} · {{ selectedPrediction?.trend_classification ?? 'TREND NOT VALIDATED' }}</h2><p>{{ pick.exchange }}: {{ pick.symbol }} · {{ pick.sector ?? 'Sector not configured' }}</p></div><span class="ai-pick-detail-badge">{{ selectedPrediction?.status === 'ready' ? 'OUT-OF-SAMPLE VALIDATED' : (selectedPrediction?.status ?? 'MODEL STATUS LOADING') }}</span></div>
+                <div class="ai-pick-detail-heading"><div><p class="eyebrow">LIVE MARKET CONTEXT · MODEL STATUS</p><h2>{{ pick.companyName }} · {{ aiPickForecastLabel(selectedPrediction) }}</h2><p>{{ pick.exchange }}: {{ pick.symbol }} · {{ pick.sector ?? 'Sector not configured' }}</p></div><span class="ai-pick-detail-badge">{{ selectedPrediction?.status === 'ready' ? 'NEXT-SESSION MODEL VALIDATED' : (selectedPrediction?.status ?? 'MODEL STATUS LOADING') }}</span></div>
                 <div class="ai-pick-detail-facts">
                   <div><span>Current price · {{ stockQuotes()?.provider ?? 'provider' }}</span><strong>{{ selectedQuote?.lastPrice === null || selectedQuote?.lastPrice === undefined ? '—' : (selectedQuote?.lastPrice | currency:'INR':'symbol':'1.2-2') }}</strong></div>
                   <div><span>Daily move</span><strong [class.stock-up]="(selectedQuote?.changePct ?? 0) >= 0" [class.stock-down]="(selectedQuote?.changePct ?? 0) < 0">{{ selectedQuote?.changePct === null || selectedQuote?.changePct === undefined ? '—' : (selectedQuote!.changePct! > 0 ? '+' : '') + (selectedQuote!.changePct! | number:'1.2-2') + '%' }}</strong></div>
@@ -954,6 +1060,92 @@
             }
           } @else {
             <div class="ai-pick-empty panel" role="status"><span class="empty-symbol">—</span><h2>{{ stockLoading() ? 'Loading live market data' : aiPickMinProbability() ? 'No validated predictions match this probability filter' : 'No live equity quotes available' }}</h2><p>{{ aiPickMinProbability() ? 'The probability filter includes only trained, calibrated models with out-of-sample validation. Untrained stocks are not assigned a probability.' : 'The stock list is built from the current quote response; try refreshing live analysis when the provider is available.' }}</p><button type="button" class="secondary-button" (click)="refreshAiStockAnalysis()">Refresh live analysis</button><button type="button" class="secondary-button" (click)="resetAiPickFilters()">Reset filters</button></div>
+          }
+        </section>
+      }
+
+      @if (section() === 'trading-alerts') {
+        <section class="trading-alerts-workspace">
+          <section class="panel alerts-access-panel">
+            <div>
+              <p class="eyebrow">FREE-SERVICE POLICY · ADMIN ACCESS</p>
+              <h2>Trading Alerts System</h2>
+              <p>Automatic email uses Gmail SMTP. WhatsApp uses a prefilled Click-to-Chat link and requires the user to press Send. SMS remains disabled because reliable free automated SMS is unavailable.</p>
+            </div>
+            <div class="alerts-api-key-row">
+              <label>Admin API key
+                <input type="password" autocomplete="off" [value]="tradingAlertsApiKey()" (input)="tradingAlertsApiKey.set($any($event.target).value)" placeholder="TRADING_ALERTS_API_KEY">
+              </label>
+              <button type="button" class="primary-button" [disabled]="tradingAlertsLoading()" (click)="loadTradingAlertsDashboard()">Open dashboard</button>
+            </div>
+          </section>
+
+          @if (tradingAlertsError()) { <div class="notice notice-error" role="alert">{{ tradingAlertsError() }}</div> }
+          @if (tradingAlertsNotice()) { <div class="notice notice-warning" role="status">{{ tradingAlertsNotice() }}</div> }
+
+          @if (tradingAlertsPreference(); as preferences) {
+            <section class="panel alerts-settings-panel">
+              <div class="alerts-section-heading"><div><p class="eyebrow">NOTIFICATION SETTINGS</p><h2>Contact and consent</h2></div><span>Stored securely in the application database</span></div>
+              <div class="alerts-form-grid">
+                <label>Email address<input type="email" maxlength="320" [value]="preferences.email ?? ''" (input)="updateTradingAlertPreference('email', $any($event.target).value || '')" placeholder="name@example.com"></label>
+                <label>WhatsApp / SMS number<input type="tel" maxlength="20" [value]="preferences.mobile_number ?? ''" (input)="updateTradingAlertPreference('mobile_number', $any($event.target).value || '')" placeholder="+919738572033"></label>
+                <label>Notification time<input type="time" [value]="preferences.notification_time" (change)="updateTradingAlertPreference('notification_time', $any($event.target).value)"></label>
+                <label class="alerts-checkbox"><input type="checkbox" [checked]="preferences.email_enabled" (change)="updateTradingAlertPreference('email_enabled', $any($event.target).checked)">Enable email notifications</label>
+                <label class="alerts-checkbox"><input type="checkbox" [checked]="preferences.whatsapp_enabled" (change)="updateTradingAlertPreference('whatsapp_enabled', $any($event.target).checked)">Enable WhatsApp preparation</label>
+                <label class="alerts-checkbox"><input type="checkbox" [checked]="preferences.trading_days_only" (change)="updateTradingAlertPreference('trading_days_only', $any($event.target).checked)">Trading days only</label>
+                <label class="alerts-checkbox alerts-consent"><input type="checkbox" [checked]="preferences.consent_given" (change)="updateTradingAlertPreference('consent_given', $any($event.target).checked)">I explicitly consent to receiving stock-analysis notifications.</label>
+                <label class="alerts-checkbox"><input type="checkbox" [checked]="preferences.active" (change)="updateTradingAlertPreference('active', $any($event.target).checked)">Notifications active / subscribed</label>
+              </div>
+              <div class="alerts-sms-note"><strong>SMS</strong><span>{{ preferences.sms_message }}</span></div>
+              <button type="button" class="primary-button" [disabled]="tradingAlertsLoading()" (click)="saveTradingAlertsPreferences()">Save preferences</button>
+            </section>
+          }
+
+          @if (tradingAlertsDashboard(); as dashboard) {
+            <section class="alerts-summary-grid">
+              <article class="panel"><span>Registered users</span><strong>{{ dashboard.totals.registered_users }}</strong></article>
+              <article class="panel"><span>Active consented users</span><strong>{{ dashboard.totals.active_users }}</strong></article>
+              <article class="panel"><span>Email sent</span><strong>{{ dashboard.totals.email_sent }}</strong></article>
+              <article class="panel"><span>Email failed</span><strong>{{ dashboard.totals.email_failed }}</strong></article>
+              <article class="panel"><span>WhatsApp prepared</span><strong>{{ dashboard.totals.whatsapp_prepared }}</strong></article>
+              <article class="panel"><span>SMS disabled</span><strong>{{ dashboard.totals.sms_disabled }}</strong></article>
+            </section>
+
+            <section class="panel alerts-scheduler-panel">
+              <div class="alerts-section-heading"><div><p class="eyebrow">DAILY EXECUTION</p><h2>Scheduler status</h2></div><span>{{ dashboard.scheduler.last_status ?? 'not run' }}</span></div>
+              <div class="alerts-scheduler-times">
+                <div><small>Last execution</small><strong>{{ dashboard.scheduler.last_execution ? (dashboard.scheduler.last_execution | date:'dd MMM y, HH:mm':'Asia/Kolkata') + ' IST' : 'Not yet run' }}</strong></div>
+                <div><small>Next scheduled execution</small><strong>{{ dashboard.scheduler.next_execution | date:'dd MMM y, HH:mm':'Asia/Kolkata' }} IST</strong></div>
+              </div>
+              <div class="alerts-actions">
+                <button type="button" class="secondary-button" [disabled]="tradingAlertsLoading()" (click)="generateTradingAlertPredictions()">Generate 60%+ snapshot</button>
+                <button type="button" class="secondary-button" [disabled]="tradingAlertsLoading()" (click)="runTradingAlerts()">Run daily alerts now</button>
+                <button type="button" class="secondary-button" [disabled]="tradingAlertsLoading()" (click)="testTradingAlertEmail()">Send test email</button>
+                <button type="button" class="primary-button" [disabled]="tradingAlertsLoading()" (click)="prepareTradingAlertWhatsApp()">Prepare WhatsApp</button>
+              </div>
+              <p class="alerts-disclaimer">The scheduler runs at 08:30 IST on configured NSE/BSE trading days and prepares email delivery before 08:45. No outdated prediction is sent as today's result.</p>
+            </section>
+
+            <section class="panel alerts-predictions-panel">
+              <div class="alerts-section-heading"><div><p class="eyebrow">TODAY’S QUALIFYING STOCKS</p><h2>Predicted growing stocks</h2></div><span>Validated probability above 60%</span></div>
+              @if (dashboard.latest_snapshot; as snapshot) {
+                <div class="market-freshness-line"><span>{{ snapshot.trading_date }} · generated {{ snapshot.generated_at | date:'HH:mm:ss':'Asia/Kolkata' }} IST</span><span>Latest source data {{ snapshot.data_timestamp | date:'dd MMM, HH:mm':'Asia/Kolkata' }} IST</span></div>
+                <div class="table-scroll"><table><thead><tr><th>Stock</th><th>Reference</th><th>Predicted range</th><th>Confidence</th><th>Risk</th><th>AI summary</th></tr></thead><tbody>
+                  @for (stock of snapshot.stocks; track stock.symbol) {
+                    <tr><td><strong>{{ stock.symbol }}</strong><small>{{ stock.company_name }} · {{ stock.exchange }}</small></td><td>{{ stock.current_price | currency:'INR':'symbol':'1.2-2' }}</td><td>{{ stock.expected_price_range ? (stock.expected_price_range.low | currency:'INR':'symbol':'1.2-2') + ' – ' + (stock.expected_price_range.high | currency:'INR':'symbol':'1.2-2') : 'Unavailable' }}</td><td>{{ stock.upward_probability * 100 | number:'1.1-1' }}%</td><td>{{ stock.risk_level }}</td><td>{{ stock.gemma_explanation?.summary ?? 'Structured prediction data only.' }}</td></tr>
+                  } @empty { <tr><td colspan="6">No qualifying stocks were identified above the 60% validated threshold.</td></tr> }
+                </tbody></table></div>
+              } @else { <div class="empty-state">Generate a prediction snapshot to see today's qualifying stocks.</div> }
+            </section>
+
+            <section class="panel alerts-history-panel">
+              <div class="alerts-section-heading"><div><p class="eyebrow">DELIVERY TRACKING</p><h2>Notification history</h2></div><span>{{ dashboard.history.length }} recent attempts</span></div>
+              <div class="table-scroll"><table><thead><tr><th>Date</th><th>User</th><th>Channel</th><th>Destination</th><th>Status</th><th>Prediction</th><th>Failure / timestamp</th></tr></thead><tbody>
+                @for (item of dashboard.history; track item.id) {
+                  <tr><td>{{ item.trading_date }}</td><td>{{ item.user_id }}</td><td>{{ item.channel }}</td><td>{{ item.email_address ?? item.whatsapp_number ?? '—' }}</td><td>{{ item.status }}</td><td>{{ item.prediction_reference_id ?? '—' }}</td><td>{{ item.failure_reason ?? (item.sent_at ? (item.sent_at | date:'dd MMM, HH:mm':'Asia/Kolkata') + ' IST' : '—') }}</td></tr>
+                } @empty { <tr><td colspan="7">No notification attempts have been recorded.</td></tr> }
+              </tbody></table></div>
+            </section>
           }
         </section>
       }

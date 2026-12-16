@@ -1,6 +1,6 @@
 import logging
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -14,7 +14,7 @@ def _build_engine():
     try:
         engine = create_engine(primary_url, pool_pre_ping=True)
         with engine.connect() as connection:
-            connection.execute("SELECT 1")
+            connection.execute(text("SELECT 1"))
         return engine
     except Exception as exc:
         if settings.environment.strip().casefold() in {"prod", "production"}:

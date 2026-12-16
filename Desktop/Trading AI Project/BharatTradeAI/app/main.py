@@ -15,9 +15,12 @@ from app.api.routes.market import router as market_router
 from app.api.routes.news import router as news_router
 from app.api.routes.stocks import router as stocks_router
 from app.api.routes.stock_analyst import router as stock_analyst_router
+from app.api.routes.trading_alerts import router as trading_alerts_router
 from app.db.init_db import init_db
 from app.services.market.historical_data import daily_history_sync_is_stale, sync_daily_history
 from config.settings import settings, validate_production_configuration
+from app.db.database import SessionLocal
+from app.services.trading_alerts import is_trading_day, next_scheduled_at, run_daily_alerts
 
 logger = logging.getLogger(__name__)
 MARKET_TIMEZONE = ZoneInfo("Asia/Kolkata")
@@ -60,6 +63,19 @@ async def _market_history_scheduler() -> None:
             logger.exception("Scheduled Yahoo daily market history sync failed.")
 
 
+async def _trading_alerts_scheduler() -> None:
+    while True:
+        target = next_scheduled_at()
+        await asyncio.sleep(max(1, (target - datetime.now(MARKET_TIMEZONE)).total_seconds()))
+        if not is_trading_day(target.date()):
+            continue
+        try:
+            with SessionLocal() as db:
+                await asyncio.to_thread(run_daily_alerts, db)
+        except Exception:
+            logger.exception("Scheduled trading alerts execution failed.")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
     validate_production_configuration()
@@ -69,12 +85,18 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
             "Application startup failed because database initialization did not complete."
         )
     task = asyncio.create_task(_market_history_scheduler())
+    alerts_task = asyncio.create_task(_trading_alerts_scheduler())
     try:
         yield
     finally:
         task.cancel()
+        alerts_task.cancel()
         try:
             await task
+        except asyncio.CancelledError:
+            pass
+        try:
+            await alerts_task
         except asyncio.CancelledError:
             pass
 
@@ -94,6 +116,7 @@ app.include_router(news_router)
 app.include_router(market_router)
 app.include_router(stocks_router)
 app.include_router(stock_analyst_router)
+app.include_router(trading_alerts_router)
 
 
 @app.get("/")

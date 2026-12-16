@@ -40,6 +40,17 @@ def test_development_database_failure_logs_sqlite_fallback(monkeypatch, caplog):
         fallback.dispose()
 
 
+def test_database_engine_accepts_sqlalchemy_2_text_query(monkeypatch):
+    monkeypatch.setattr(database.settings, "database_url", "sqlite://")
+    monkeypatch.setattr(database.settings, "environment", "development")
+
+    engine = database._build_engine()
+    try:
+        assert engine.dialect.name == "sqlite"
+    finally:
+        engine.dispose()
+
+
 def test_readiness_reports_actual_database_and_does_not_probe_market_providers(monkeypatch):
     class FakeSession:
         def __enter__(self):

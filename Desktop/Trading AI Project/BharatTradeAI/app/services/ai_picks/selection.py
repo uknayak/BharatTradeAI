@@ -12,7 +12,10 @@ from app.services.ai_picks.ollama_explainer import (
     explain_stock_analyses,
     unavailable_explanation,
 )
-from app.services.ai_picks.prediction import get_stock_direction_predictions
+from app.services.ai_picks.prediction import (
+    get_stock_direction_predictions,
+    get_trained_model_instruments,
+)
 from app.services.ai_picks.sentiment_analysis import get_ai_pick_sentiment
 from app.services.market.live_quotes import (
     AI_STOCK_UNIVERSE as WATCHLIST,
@@ -123,7 +126,12 @@ def build_ai_stock_opportunities(
     if as_of.tzinfo is None:
         raise ValueError("The opportunity-selection time must include a timezone.")
     as_of = as_of.astimezone(timezone.utc)
-    quotes_response = fetch_live_quotes()
+    trained_instruments = get_trained_model_instruments()
+    quotes_response = (
+        fetch_live_quotes(extra_instruments=trained_instruments)
+        if trained_instruments
+        else fetch_live_quotes()
+    )
     predictions_response = get_stock_direction_predictions()
     sentiment_response = get_ai_pick_sentiment(cutoff=as_of)
 
@@ -137,6 +145,20 @@ def build_ai_stock_opportunities(
         for instrument in WATCHLIST
         if instrument.get("type") == "EQUITY"
     }
+    names.update(
+        {
+            instrument["symbol"]: instrument["name"]
+            for instrument in trained_instruments
+        }
+    )
+    names.update(
+        {
+            prediction["symbol"]: prediction.get("company_name") or names.get(
+                prediction["symbol"], prediction["symbol"]
+            )
+            for prediction in predictions_response.get("predictions", [])
+        }
+    )
     sentiment_by_symbol = {
         company["symbol"]: company
         for company in sentiment_response.get("companies", [])

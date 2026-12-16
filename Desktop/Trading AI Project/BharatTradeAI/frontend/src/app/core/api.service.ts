@@ -234,6 +234,29 @@ export interface LiveStockQuotesResponse {
   warnings: string[];
 }
 
+export interface StockCatalogInstrument {
+  symbol: string;
+  name: string;
+  exchange: 'NSE';
+  type: 'EQUITY';
+  yahoo_symbol: string;
+}
+
+export interface StockCatalogResponse {
+  status: 'ready' | 'no_data';
+  source: 'NSE';
+  sourceUrl: string;
+  updatedAt: string;
+  freshness: 'fresh' | 'stale';
+  query: string;
+  offset: number;
+  limit: number;
+  total: number;
+  instruments: StockCatalogInstrument[];
+  warning?: string;
+  persistenceWarning?: string | null;
+}
+
 export interface StockHistoryCandle {
   timestamp: string | null;
   open: number;
@@ -611,6 +634,74 @@ export interface StockAnalystInstrument {
   exchange: 'NSE' | 'BSE';
 }
 
+export interface TradingAlertPreference {
+  user_id: string;
+  email: string | null;
+  mobile_number: string | null;
+  email_enabled: boolean;
+  whatsapp_enabled: boolean;
+  sms_enabled: boolean;
+  notification_time: string;
+  trading_days_only: boolean;
+  consent_given: boolean;
+  active: boolean;
+  sms_message: string;
+}
+
+export interface TradingAlertSnapshotStock {
+  company_name: string;
+  symbol: string;
+  exchange: string;
+  current_price: number;
+  expected_price_range: { low: number; high: number } | null;
+  upward_probability: number;
+  risk_level: 'LOW' | 'MEDIUM' | 'HIGH';
+  gemma_explanation?: { summary?: string };
+}
+
+export interface TradingAlertDashboard {
+  totals: {
+    registered_users: number;
+    active_users: number;
+    email_sent: number;
+    email_failed: number;
+    whatsapp_prepared: number;
+    sms_disabled: number;
+  };
+  latest_snapshot: {
+    trading_date: string;
+    generated_at: string;
+    data_timestamp: string;
+    status: string;
+    stocks: TradingAlertSnapshotStock[];
+  } | null;
+  scheduler: {
+    last_execution: string | null;
+    last_status: string | null;
+    next_execution: string;
+  };
+  history: {
+    id: number;
+    user_id: string;
+    trading_date: string;
+    email_address: string | null;
+    whatsapp_number: string | null;
+    channel: string;
+    status: string;
+    prediction_reference_id: number | null;
+    created_at: string | null;
+    sent_at: string | null;
+    failure_reason: string | null;
+  }[];
+}
+
+export interface TradingAlertWhatsApp {
+  status: string;
+  message: string;
+  url: string;
+  notice: string;
+}
+
 export interface StockAnalystInstrumentSearchResponse {
   status: 'ready' | 'no_data';
   instruments: StockAnalystInstrument[];
@@ -645,6 +736,14 @@ export interface StockAnalystAnalysisResponse {
       expected_upside_pct_reference: number;
       expected_downside_pct_reference: number;
       disclaimer: string;
+    } | null;
+    market_forecast: {
+      status: string;
+      horizon: string;
+      upward_probability?: number;
+      expected_price?: number;
+      expected_price_range?: { low: number; high: number; coverage: number; method: string } | null;
+      message?: string | null;
     } | null;
     supporting_signals: { id: string; label: string; polarity: string }[];
   };
@@ -713,7 +812,27 @@ export interface StockAnalystAnalysisResponse {
       debt_to_equity: number | null;
       margins: { net: number | null; operating: number | null; ebitda: number | null };
       valuation: { pe: number | null; pb: number | null };
+      operating_cash_flow: number | null;
+      growth?: { revenue: number | null; profit: number | null; eps: number | null };
     };
+    financial_health: {
+      status: string;
+      score: number | null;
+      label: string;
+      recommendation: string;
+      score_components: Record<string, { score: number | null; maximum: number; value: number | null }>;
+      annual_periods_available: number;
+      quarterly_periods_available: number;
+      latest_annual_period: string | null;
+      latest_quarter_period: string | null;
+      rationale: string;
+      method: string;
+    };
+    annual_history: { period: string; revenue: number | null; net_profit: number | null }[];
+    quarterly_history: { period: string; revenue: number | null; net_profit: number | null }[];
+    quarterly_change: { revenue: number | null; profit: number | null; eps: number | null } | null;
+    provider_status: string;
+    retrieved_at: string | null;
     missing_metrics: string[];
     message: string | null;
   };
@@ -739,6 +858,14 @@ export interface StockAnalystAnalysisResponse {
   };
   prediction: {
     status: string;
+    model_status?: string;
+    market_data?: {
+      status: string;
+      message: string | null;
+      sample_count: number;
+      required_sample_count?: number;
+      latest_market_time: string | null;
+    } | null;
     bullish_probability: number | null;
     bearish_probability: number | null;
     sideways_probability: number | null;
@@ -824,6 +951,19 @@ export class ApiService {
     return firstValueFrom(this.http.get<LiveStockQuotesResponse>('/api/v1/stocks/live'));
   }
 
+  searchStockCatalog(query: string, limit = 20): Promise<StockCatalogResponse> {
+    return firstValueFrom(this.http.get<StockCatalogResponse>(
+      '/api/v1/stocks/catalog',
+      { params: { query, limit } }
+    ));
+  }
+
+  getStockQuote(symbol: string): Promise<LiveStockQuote> {
+    return firstValueFrom(this.http.get<LiveStockQuote>(
+      `/api/v1/stocks/quote/${encodeURIComponent(symbol)}`
+    ));
+  }
+
   getAiStockQuotes(): Promise<LiveStockQuotesResponse> {
     return firstValueFrom(this.http.get<LiveStockQuotesResponse>('/api/v1/ai-stock-picks/quotes'));
   }
@@ -844,6 +984,13 @@ export class ApiService {
 
   syncStockHistory(): Promise<StockHistorySyncResponse> {
     return firstValueFrom(this.http.post<StockHistorySyncResponse>('/api/v1/stocks/history/sync', {}));
+  }
+
+  syncStockHistoryForSymbol(symbol: string): Promise<StockHistorySyncResponse> {
+    return firstValueFrom(this.http.post<StockHistorySyncResponse>(
+      `/api/v1/stocks/history/${encodeURIComponent(symbol)}/sync`,
+      {}
+    ));
   }
 
   getAiStockPrediction(symbol: string): Promise<AiStockDirectionResponse> {
@@ -933,6 +1080,73 @@ export class ApiService {
     return firstValueFrom(this.http.post<StockAnalystAnalysisResponse>(
       '/api/v1/stock-analyst/analyze',
       request
+    ));
+  }
+
+  private tradingAlertsHeaders(apiKey: string) {
+    return { headers: { 'X-Admin-API-Key': apiKey } };
+  }
+
+  getTradingAlertsDashboard(apiKey: string): Promise<TradingAlertDashboard> {
+    return firstValueFrom(this.http.get<TradingAlertDashboard>(
+      '/api/v1/trading-alerts/dashboard',
+      this.tradingAlertsHeaders(apiKey)
+    ));
+  }
+
+  saveTradingAlertPreferences(
+    apiKey: string,
+    request: Omit<TradingAlertPreference, 'user_id' | 'sms_message'>
+  ): Promise<TradingAlertPreference> {
+    return firstValueFrom(this.http.put<TradingAlertPreference>(
+      '/api/v1/trading-alerts/preferences',
+      request,
+      this.tradingAlertsHeaders(apiKey)
+    ));
+  }
+
+  generateTradingAlertPredictions(apiKey: string): Promise<{
+    id: number;
+    trading_date: string;
+    generated_at: string;
+    data_timestamp: string;
+    status: string;
+    stocks: TradingAlertSnapshotStock[];
+  }> {
+    return firstValueFrom(this.http.post<{
+      id: number;
+      trading_date: string;
+      generated_at: string;
+      data_timestamp: string;
+      status: string;
+      stocks: TradingAlertSnapshotStock[];
+    }>(
+      '/api/v1/trading-alerts/generate',
+      {},
+      this.tradingAlertsHeaders(apiKey)
+    ));
+  }
+
+  runTradingAlerts(apiKey: string): Promise<{ status: string; run_id: number; detail: string | null }> {
+    return firstValueFrom(this.http.post<{ status: string; run_id: number; detail: string | null }>(
+      '/api/v1/trading-alerts/run',
+      {},
+      this.tradingAlertsHeaders(apiKey)
+    ));
+  }
+
+  testTradingAlertEmail(apiKey: string): Promise<{ status: string; recipient: string }> {
+    return firstValueFrom(this.http.post<{ status: string; recipient: string }>(
+      '/api/v1/trading-alerts/email/test',
+      {},
+      this.tradingAlertsHeaders(apiKey)
+    ));
+  }
+
+  getTradingAlertWhatsApp(apiKey: string): Promise<TradingAlertWhatsApp> {
+    return firstValueFrom(this.http.get<TradingAlertWhatsApp>(
+      '/api/v1/trading-alerts/whatsapp',
+      this.tradingAlertsHeaders(apiKey)
     ));
   }
 }

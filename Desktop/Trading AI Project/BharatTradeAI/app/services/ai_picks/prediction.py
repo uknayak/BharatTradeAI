@@ -30,6 +30,11 @@ from app.services.ai_picks.news_models import (
     AIStockNewsSnapshot,
 )
 from app.services.market.live_quotes import AI_STOCK_UNIVERSE as WATCHLIST
+from app.services.market.instrument_catalog import (
+    InstrumentCatalogUnavailable,
+    get_nse_equity_catalog,
+    resolve_nse_equity,
+)
 from app.services.market.models import Candle, MarketDataSync
 from app.services.sentiment.registry import DEFAULT_MODEL_ID
 
@@ -83,14 +88,106 @@ def _instrument(symbol: str) -> dict[str, str] | None:
         raise
     finally:
         db.close()
+    if market_instrument is not None and (market_instrument.exchange or "").upper() == "NSE":
+        return {
+            "symbol": market_instrument.symbol,
+            "name": market_instrument.symbol,
+            "exchange": "NSE",
+            "type": "EQUITY",
+        }
+    try:
+        catalog_instrument = resolve_nse_equity(symbol)
+    except InstrumentCatalogUnavailable as exc:
+        logger.warning("Could not resolve NSE catalog instrument %s: %s", symbol, exc)
+        catalog_instrument = None
+    if catalog_instrument is not None:
+        return catalog_instrument
     if market_instrument is None:
         return None
     return {
         "symbol": market_instrument.symbol,
         "name": market_instrument.symbol,
-        "exchange": market_instrument.exchange.upper(),
+        "exchange": (market_instrument.exchange or "").upper(),
         "type": "EQUITY",
     }
+
+
+def get_trained_model_instruments() -> tuple[dict[str, str], ...]:
+    """Return additional listed instruments with a saved model artifact."""
+    try:
+        artifact_directories = {
+            path.name
+            for path in MODEL_DIRECTORY.iterdir()
+            if path.is_dir() and not path.is_symlink() and (path / "latest.txt").is_file()
+        }
+    except FileNotFoundError:
+        return ()
+    except OSError:
+        logger.exception("Could not scan saved stock prediction model directories.")
+        return ()
+    configured_artifacts = {
+        _artifact_directory(MODEL_DIRECTORY, instrument["symbol"]).name
+        for instrument in WATCHLIST
+        if instrument.get("type") == "EQUITY"
+    }
+    artifact_directories.difference_update(configured_artifacts)
+    if not artifact_directories:
+        return ()
+
+    trained: list[dict[str, str]] = []
+    try:
+        catalog, _ = get_nse_equity_catalog()
+    except InstrumentCatalogUnavailable as exc:
+        logger.warning("Could not resolve NSE symbols for saved models: %s", exc)
+        catalog = []
+    for instrument in catalog:
+        artifact_name = _artifact_directory(MODEL_DIRECTORY, instrument["symbol"]).name
+        if artifact_name in artifact_directories:
+            trained.append(instrument)
+            artifact_directories.discard(artifact_name)
+    if not artifact_directories:
+        return tuple(trained)
+
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(MarketInstrument)
+            .filter(
+                MarketInstrument.exchange.in_(("NSE", "BSE")),
+                MarketInstrument.is_active.is_(True),
+                func.lower(MarketInstrument.instrument_type).in_(("stock", "equity")),
+            )
+            .order_by(MarketInstrument.symbol.asc())
+            .all()
+        )
+    except SQLAlchemyError:
+        logger.exception("Could not resolve instruments for saved stock models.")
+        raise
+    finally:
+        db.close()
+
+    configured_symbols = {instrument["symbol"] for instrument in WATCHLIST}
+    for row in rows:
+        symbol = row.symbol.upper()
+        if (
+            symbol in configured_symbols
+            or _artifact_directory(MODEL_DIRECTORY, symbol).name not in artifact_directories
+        ):
+            continue
+        exchange = (row.exchange or "").upper()
+        if exchange not in {"NSE", "BSE"}:
+            continue
+        suffix = "NS" if exchange == "NSE" else "BO"
+        trained.append(
+            {
+                "symbol": symbol,
+                "name": symbol,
+                "exchange": exchange,
+                "type": "EQUITY",
+                "yahoo_symbol": f"{symbol}.{suffix}",
+            }
+        )
+    return tuple(trained)
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -808,11 +905,12 @@ def get_stock_direction_prediction(
 
 
 def get_stock_direction_predictions() -> dict[str, Any]:
-    """Return real provider-watchlist stocks with model status, never sample forecasts."""
+    """Return configured stocks plus any additional stocks with saved models."""
     predictions: list[dict[str, Any]] = []
-    for instrument in WATCHLIST:
-        if instrument.get("type") != "EQUITY":
-            continue
+    instruments = tuple(
+        instrument for instrument in WATCHLIST if instrument.get("type") == "EQUITY"
+    ) + get_trained_model_instruments()
+    for instrument in instruments:
         try:
             prediction = get_stock_direction_prediction(instrument["symbol"])
             predictions.append({**prediction, "company_name": instrument.get("name", instrument["symbol"])})
@@ -834,8 +932,9 @@ def get_stock_direction_predictions() -> dict[str, Any]:
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "predictions": predictions,
         "notice": (
-            "Quotes update from Yahoo Finance independently. Probabilities appear only for "
-            "trained, calibrated models with fresh daily history and out-of-sample evaluation."
+            "The configured universe and any additional symbols with saved model files are listed. "
+            "Probabilities appear only for trained, calibrated models with fresh daily history "
+            "and out-of-sample evaluation."
         ),
     }
 

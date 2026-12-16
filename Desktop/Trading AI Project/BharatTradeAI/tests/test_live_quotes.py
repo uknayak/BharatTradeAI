@@ -253,3 +253,124 @@ def test_live_quotes_endpoint_surfaces_total_provider_failure(monkeypatch):
 
     assert response.status_code == 502
     assert "Yahoo Finance could not return" in response.json()["detail"]
+
+
+def test_nse_equity_master_parser_keeps_eq_series_only():
+    from app.services.market.instrument_catalog import _parse_nse_equity_master
+
+    content = (
+        "SYMBOL,NAME OF COMPANY, SERIES, DATE OF LISTING\n"
+        "ALPHA,Alpha Limited, EQ,01-JAN-2000\n"
+        "BETA,Beta Limited, BE,01-JAN-2000\n"
+    )
+
+    instruments = _parse_nse_equity_master(content)
+
+    assert instruments == [{
+        "symbol": "ALPHA",
+        "name": "Alpha Limited",
+        "exchange": "NSE",
+        "type": "EQUITY",
+        "yahoo_symbol": "ALPHA.NS",
+    }]
+
+
+def test_nse_catalog_endpoint_returns_paginated_search_results(monkeypatch):
+    expected = {
+        "status": "ready",
+        "source": "NSE",
+        "sourceUrl": "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv",
+        "updatedAt": "2026-11-02T10:00:00+00:00",
+        "freshness": "fresh",
+        "query": "alpha",
+        "offset": 1,
+        "limit": 1,
+        "total": 2,
+        "instruments": [{"symbol": "ALPHA2"}],
+    }
+    monkeypatch.setattr(
+        "app.services.market.instrument_catalog.search_nse_equities",
+        lambda query, limit, offset: expected,
+    )
+
+    response = TestClient(app).get("/api/v1/stocks/catalog?query=alpha&limit=1&offset=1")
+
+    assert response.status_code == 200
+    assert response.json() == expected
+
+
+def test_single_stock_quote_endpoint_returns_selected_instrument_snapshot(monkeypatch):
+    expected = {
+        "symbol": "ALPHA",
+        "name": "Alpha Limited",
+        "exchange": "NSE",
+        "type": "EQUITY",
+        "lastPrice": 123.0,
+    }
+    monkeypatch.setattr(
+        "app.services.market.live_quotes.fetch_nse_equity_quote",
+        lambda symbol: expected if symbol == "ALPHA" else pytest.fail("unexpected symbol"),
+    )
+
+    response = TestClient(app).get("/api/v1/stocks/quote/ALPHA")
+
+    assert response.status_code == 200
+    assert response.json() == expected
+
+
+def test_on_demand_nse_quote_is_cached_per_symbol(monkeypatch):
+    from app.services.market import live_quotes
+
+    instrument = {
+        "symbol": "ALPHA",
+        "name": "Alpha Limited",
+        "exchange": "NSE",
+        "type": "EQUITY",
+        "yahoo_symbol": "ALPHA.NS",
+    }
+    calls = []
+    quote = {"symbol": "ALPHA", "lastPrice": 123.0}
+    live_quotes._single_quote_cache.pop("ALPHA", None)
+    monkeypatch.setattr(live_quotes, "resolve_nse_equity", lambda _: instrument)
+    monkeypatch.setattr(live_quotes, "_fetch_quote", lambda row: calls.append(row) or quote)
+
+    first = live_quotes.fetch_nse_equity_quote("ALPHA")
+    second = live_quotes.fetch_nse_equity_quote("ALPHA")
+
+    assert first == quote
+    assert second == quote
+    assert len(calls) == 1
+
+
+def test_ai_live_quotes_include_explicitly_trained_extra_stocks(monkeypatch):
+    from app.services.market import live_quotes
+
+    live_quotes._ai_universe_cache = None
+    requested_symbols = []
+
+    def fake_quote(instrument, *, now):
+        requested_symbols.append(instrument["symbol"])
+        return {
+            "symbol": instrument["symbol"],
+            "name": instrument["name"],
+            "exchange": instrument["exchange"],
+            "type": instrument["type"],
+            "lastPrice": 100.0,
+            "changePct": 1.0,
+            "timestamp": now.isoformat(),
+        }
+
+    monkeypatch.setattr(live_quotes, "_fetch_quote", fake_quote)
+    extra = ({
+        "symbol": "ALPHA",
+        "name": "Alpha Limited",
+        "exchange": "NSE",
+        "type": "EQUITY",
+        "yahoo_symbol": "ALPHA.NS",
+    },)
+
+    response = live_quotes.fetch_ai_stock_quotes(extra_instruments=extra)
+
+    assert len(response["quotes"]) == 51
+    assert response["quotes"][-1]["symbol"] == "ALPHA"
+    assert len(requested_symbols) == 51

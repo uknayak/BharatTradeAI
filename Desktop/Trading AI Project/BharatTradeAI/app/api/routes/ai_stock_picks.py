@@ -22,6 +22,7 @@ from app.services.ai_picks.prediction import (
     get_stock_direction_prediction,
     get_stock_direction_predictions,
     get_stock_direction_watchlist_job,
+    get_trained_model_instruments,
     run_stock_direction_watchlist_job,
     start_stock_direction_watchlist_job,
     train_stock_direction_model,
@@ -211,14 +212,19 @@ def stock_pick_watchlist_training_status(job_id: str) -> dict:
 
 @router.get("/predictions")
 def stock_pick_predictions() -> dict:
-    """Return the tracked NIFTY 50 universe with each symbol's real model status."""
+    """Return the configured stocks and any additional symbols with saved model status."""
     return get_stock_direction_predictions()
 
 
 @router.get("/quotes")
 def stock_pick_quotes() -> dict:
-    """Return cached Yahoo snapshots for the expanded AI stock universe."""
-    response = fetch_ai_stock_quotes()
+    """Return configured AI-universe quotes and quotes for additional trained symbols."""
+    trained_instruments = get_trained_model_instruments()
+    response = (
+        fetch_ai_stock_quotes(extra_instruments=trained_instruments)
+        if trained_instruments
+        else fetch_ai_stock_quotes()
+    )
     if response["status"] == "error":
         raise HTTPException(
             status_code=502,

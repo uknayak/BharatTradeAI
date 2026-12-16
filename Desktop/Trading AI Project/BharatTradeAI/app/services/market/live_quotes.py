@@ -10,6 +10,8 @@ from urllib.parse import quote
 
 import requests
 
+from app.services.market.instrument_catalog import resolve_nse_equity
+
 CACHE_TTL_SECONDS = 60
 AI_UNIVERSE_CACHE_TTL_SECONDS = 300
 AI_QUOTE_FETCH_WORKERS = 8
@@ -117,8 +119,13 @@ AI_STOCK_UNIVERSE = tuple(
 AI_STOCK_HISTORY_UNIVERSE = (WATCHLIST[0], WATCHLIST[1], *AI_STOCK_UNIVERSE)
 
 _cache: tuple[float, dict[str, Any]] | None = None
-_ai_universe_cache: tuple[float, dict[str, Any]] | None = None
+_ai_universe_cache: tuple[float, tuple[str, ...], dict[str, Any]] | None = None
 _cache_lock = threading.Lock()
+_single_quote_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+class UnknownNSEEquity(ValueError):
+    """Raised when a requested symbol is not in the active NSE EQ-series catalog."""
 
 
 def _number(value: Any) -> float | None:
@@ -259,28 +266,65 @@ def fetch_live_quotes() -> dict[str, Any]:
         return result
 
 
-def fetch_ai_stock_quotes() -> dict[str, Any]:
-    """Fetch the expanded AI universe less frequently to respect the public quote provider."""
+def fetch_nse_equity_quote(symbol: str) -> dict[str, Any]:
+    """Fetch one listed NSE equity on demand, avoiding a provider request per catalog row."""
+    instrument = resolve_nse_equity(symbol)
+    if instrument is None:
+        raise UnknownNSEEquity(f"{symbol.strip().upper()} is not an active NSE EQ-series equity.")
+
+    cache_key = instrument["symbol"]
+    now = time.monotonic()
+    with _cache_lock:
+        cached = _single_quote_cache.get(cache_key)
+        if cached is not None and now - cached[0] < CACHE_TTL_SECONDS:
+            return dict(cached[1])
+
+    try:
+        quote = _fetch_quote(instrument)
+    except (requests.RequestException, ValueError):
+        if cached is None:
+            raise
+        stale_quote = dict(cached[1])
+        stale_quote["timestampStatus"] = "stale"
+        stale_quote["timestampWarning"] = "Yahoo Finance refresh failed; showing the previous quote."
+        return stale_quote
+
+    with _cache_lock:
+        _single_quote_cache[cache_key] = (time.monotonic(), quote)
+    return dict(quote)
+
+
+def fetch_ai_stock_quotes(
+    extra_instruments: tuple[dict[str, str], ...] = (),
+) -> dict[str, Any]:
+    """Fetch the configured AI universe and explicitly requested trained symbols."""
     global _ai_universe_cache
+
+    instruments_by_symbol = {item["symbol"]: item for item in AI_STOCK_UNIVERSE}
+    for instrument in extra_instruments:
+        instruments_by_symbol.setdefault(instrument["symbol"], instrument)
+    instruments = tuple(instruments_by_symbol.values())
+    cache_symbols = tuple(item["symbol"] for item in instruments)
 
     with _cache_lock:
         now = time.monotonic()
         if (
             _ai_universe_cache is not None
+            and _ai_universe_cache[1] == cache_symbols
             and now - _ai_universe_cache[0] < AI_UNIVERSE_CACHE_TTL_SECONDS
         ):
             age = max(0, int(now - _ai_universe_cache[0]))
             return {
-                **_ai_universe_cache[1],
+                **_ai_universe_cache[2],
                 "cacheStatus": "fresh",
                 "cacheAgeSeconds": age,
             }
 
         result = _fetch_quotes_for(
-            AI_STOCK_UNIVERSE,
+            instruments,
             include_unavailable=True,
         )
-        _ai_universe_cache = (time.monotonic(), result)
+        _ai_universe_cache = (time.monotonic(), cache_symbols, result)
         return result
 
 

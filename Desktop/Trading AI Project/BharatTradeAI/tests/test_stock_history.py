@@ -154,6 +154,20 @@ def test_history_sync_persists_provider_errors_and_reports_partial_status(monkey
     assert "No valid daily OHLCV" in history["syncError"]
 
 
+def test_single_symbol_history_sync_persists_selected_stock_bars(monkeypatch):
+    _isolated_sessions(monkeypatch)
+    instrument = historical_data.WATCHLIST[2]
+    monkeypatch.setattr(historical_data, "_fetch_daily_bars", lambda _: [_bar(3, 125.0)])
+
+    result = historical_data.sync_daily_history_for_symbol(instrument["symbol"], manual=True)
+    history = historical_data.get_daily_history(instrument["symbol"], limit=10)
+
+    assert result["status"] == "ok"
+    assert result["syncedSymbols"] == [instrument["symbol"]]
+    assert history["count"] == 1
+    assert history["candles"][0]["close"] == 125.0
+
+
 def test_manual_history_sync_enforces_cooldown(monkeypatch):
     sessions = _isolated_sessions(monkeypatch)
     instrument = historical_data.WATCHLIST[0]

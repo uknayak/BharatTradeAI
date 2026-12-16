@@ -49,8 +49,6 @@ def analyze_fundamentals(
         eps = _ratio(profit, shares)
     if capital_employed is None and equity is not None and debt is not None:
         capital_employed = equity + debt - (_value(current, "cash") or 0)
-    if ebit is None and profit is not None:
-        ebit = profit + (_value(current, "interest_expense", "interest") or 0)
     if book_value_per_share is None:
         book_value_per_share = _ratio(equity, shares)
     book_value = _value(current, "book_value") or equity

@@ -116,6 +116,38 @@ def test_opportunity_selection_requires_fresh_validated_probability_over_80(monk
     }
 
 
+def test_additional_trained_catalog_stock_can_qualify_for_alert_screen(monkeypatch):
+    extra = {
+        "symbol": "NEWCO",
+        "name": "New Company Limited",
+        "exchange": "NSE",
+        "type": "EQUITY",
+        "yahoo_symbol": "NEWCO.NS",
+    }
+    monkeypatch.setattr(selection, "get_trained_model_instruments", lambda: (extra,))
+    monkeypatch.setattr(
+        selection,
+        "fetch_live_quotes",
+        lambda **kwargs: {
+            "status": "ok",
+            "quotes": [_quote("NEWCO")],
+        },
+    )
+    monkeypatch.setattr(selection, "get_stock_direction_predictions", lambda: {
+        "predictions": [_prediction("NEWCO", 0.91)],
+    })
+    monkeypatch.setattr(selection, "get_ai_pick_sentiment", lambda *, cutoff: {"companies": []})
+
+    result = selection.build_ai_stock_opportunities(
+        now=NOW,
+        include_explanations=False,
+        threshold_percent=80,
+    )
+
+    assert [row["symbol"] for row in result["opportunities"]] == ["NEWCO"]
+    assert result["opportunities"][0]["company_name"] == "New Company Limited"
+
+
 @pytest.mark.parametrize(
     ("threshold_percent", "expected_symbols"),
     [
@@ -388,6 +420,7 @@ def test_ai_stock_quotes_api_uses_expanded_universe(monkeypatch):
         "quotes": [{"symbol": "ADANIENT"}, {"symbol": "RELIANCE"}],
     }
     monkeypatch.setattr(ai_stock_picks, "fetch_ai_stock_quotes", lambda: expected)
+    monkeypatch.setattr(ai_stock_picks, "get_trained_model_instruments", lambda: ())
 
     response = TestClient(app).get("/api/v1/ai-stock-picks/quotes")
 

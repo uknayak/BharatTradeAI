@@ -26,6 +26,7 @@ import {
   NewsArticle,
   NewsResponse,
   ReadinessResponse,
+  StockCatalogInstrument,
   StockHistoryCandle,
   StockHistoryResponse,
   StockIntradayCandle,
@@ -33,10 +34,13 @@ import {
   StockAnalystAnalysisResponse,
   StockAnalystChatTurn,
   StockAnalystInstrument,
-  StockAnalystStrategy
+  StockAnalystStrategy,
+  TradingAlertDashboard,
+  TradingAlertPreference,
+  TradingAlertWhatsApp
 } from './core/api.service';
 
-type Section = 'overview' | 'news' | 'stock' | 'ai-picks' | 'analyst-chat' | 'ipos' | 'account' | 'system';
+type Section = 'overview' | 'news' | 'stock' | 'ai-picks' | 'analyst-chat' | 'trading-alerts' | 'ipos' | 'account' | 'system';
 type BrokerRow = Record<string, unknown>;
 type IpoStatusFilter = 'ALL' | IpoStatus;
 type IpoBoardFilter = 'ALL' | IpoBoard;
@@ -120,6 +124,15 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly stockLoading = signal(false);
   readonly stockError = signal('');
   readonly stockSearch = signal('');
+  readonly stockCatalogResults = signal<StockCatalogInstrument[]>([]);
+  readonly stockCatalogTotal = signal(0);
+  readonly stockCatalogLoading = signal(false);
+  readonly stockCatalogError = signal('');
+  readonly stockCatalogNotice = signal('');
+  readonly expandedStockQuotes = signal<Record<string, LiveStockQuote>>({});
+  readonly stockQuoteLoadingSymbol = signal('');
+  private stockCatalogSearchTimer: ReturnType<typeof setTimeout> | null = null;
+  private stockCatalogRequestId = 0;
   readonly selectedStockSymbol = signal('');
   readonly stockChartView = signal<StockChartView>('intraday');
   readonly stockIntraday = signal<StockIntradayResponse | null>(null);
@@ -135,6 +148,14 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly aiPickSector = signal('ALL');
   readonly aiPickMinProbability = signal(0);
   readonly selectedAiPickId = signal('');
+  readonly aiUniverseSearchQuery = signal('');
+  readonly aiUniverseSearchResults = signal<StockCatalogInstrument[]>([]);
+  readonly aiUniverseSearchLoading = signal(false);
+  readonly aiUniverseSearchError = signal('');
+  readonly aiUniverseSearchNotice = signal('');
+  readonly expandedAiStockPicks = signal<AiStockPick[]>([]);
+  private aiUniverseSearchTimer: ReturnType<typeof setTimeout> | null = null;
+  private aiUniverseSearchRequestId = 0;
   readonly aiStockHistory = signal<StockHistoryResponse | null>(null);
   readonly aiHistoryLoading = signal(false);
   readonly aiHistorySyncing = signal(false);
@@ -175,9 +196,18 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly stockAnalystConversation = signal<StockAnalystConversationMessage[]>([]);
   readonly stockAnalystAnalysis = signal<StockAnalystAnalysisResponse | null>(null);
   readonly stockAnalystLoading = signal(false);
+  readonly stockAnalystTraining = signal(false);
+  readonly stockAnalystTrainingNotice = signal('');
   readonly stockAnalystError = signal('');
   private stockAnalystSearchTimer: ReturnType<typeof setTimeout> | null = null;
   private stockAnalystSearchRequestId = 0;
+  readonly tradingAlertsApiKey = signal('');
+  readonly tradingAlertsPreference = signal<TradingAlertPreference | null>(null);
+  readonly tradingAlertsDashboard = signal<TradingAlertDashboard | null>(null);
+  readonly tradingAlertsWhatsApp = signal<TradingAlertWhatsApp | null>(null);
+  readonly tradingAlertsLoading = signal(false);
+  readonly tradingAlertsError = signal('');
+  readonly tradingAlertsNotice = signal('');
 
   readonly resources: { id: BrokerResource; label: string }[] = [
     { id: 'funds', label: 'Funds' },
@@ -196,6 +226,8 @@ export class AppComponent implements OnInit, OnDestroy {
     this.stopStockRefresh();
     this.stopGemmaExplanationRefresh();
     if (this.stockAnalystSearchTimer) clearTimeout(this.stockAnalystSearchTimer);
+    if (this.stockCatalogSearchTimer) clearTimeout(this.stockCatalogSearchTimer);
+    if (this.aiUniverseSearchTimer) clearTimeout(this.aiUniverseSearchTimer);
   }
 
   async refreshStatus(): Promise<void> {
@@ -250,6 +282,134 @@ export class AppComponent implements OnInit, OnDestroy {
     if (section === 'ipos' && !this.ipoLoaded && !this.ipoLoading()) {
       void this.loadIpoDashboard();
     }
+    if (section === 'trading-alerts' && !this.tradingAlertsDashboard() && !this.tradingAlertsLoading()) {
+      this.ensureTradingAlertPreference();
+      this.tradingAlertsNotice.set('Enter the configured TRADING_ALERTS_API_KEY to open the management dashboard.');
+    }
+  }
+
+  async loadTradingAlertsDashboard(): Promise<void> {
+    if (!this.tradingAlertsApiKey().trim()) {
+      this.tradingAlertsError.set('Enter the configured Trading Alerts admin API key.');
+      return;
+    }
+    this.tradingAlertsLoading.set(true);
+    this.tradingAlertsError.set('');
+    try {
+      const dashboard = await this.api.getTradingAlertsDashboard(this.tradingAlertsApiKey().trim());
+      this.tradingAlertsDashboard.set(dashboard);
+      this.tradingAlertsNotice.set('');
+    } catch (error: unknown) {
+      this.tradingAlertsError.set(this.apiErrorMessage(error, 'The Trading Alerts dashboard could not be opened.'));
+    } finally {
+      this.tradingAlertsLoading.set(false);
+    }
+  }
+
+  async saveTradingAlertsPreferences(): Promise<void> {
+    const current = this.tradingAlertsPreference();
+    if (!current) return;
+    this.tradingAlertsLoading.set(true);
+    this.tradingAlertsError.set('');
+    try {
+      const { user_id: _userId, sms_message: _smsMessage, ...request } = current;
+      const saved = await this.api.saveTradingAlertPreferences(this.tradingAlertsApiKey().trim(), request);
+      this.tradingAlertsPreference.set(saved);
+      this.tradingAlertsNotice.set('Notification preferences saved. Email delivery requires explicit consent.');
+      await this.loadTradingAlertsDashboard();
+    } catch (error: unknown) {
+      this.tradingAlertsError.set(this.apiErrorMessage(error, 'Notification preferences could not be saved.'));
+    } finally {
+      this.tradingAlertsLoading.set(false);
+    }
+  }
+
+  updateTradingAlertPreference(field: keyof TradingAlertPreference, value: string | boolean): void {
+    const current = this.tradingAlertsPreference();
+    if (!current) return;
+    this.tradingAlertsPreference.set({ ...current, [field]: value } as TradingAlertPreference);
+  }
+
+  ensureTradingAlertPreference(): void {
+    if (!this.tradingAlertsPreference()) {
+      this.tradingAlertsPreference.set({
+        user_id: 'local-admin',
+        email: null,
+        mobile_number: null,
+        email_enabled: false,
+        whatsapp_enabled: false,
+        sms_enabled: false,
+        notification_time: '08:45',
+        trading_days_only: true,
+        consent_given: false,
+        active: true,
+        sms_message: 'Automated SMS delivery is currently unavailable under the free messaging policy.'
+      });
+    }
+  }
+
+  async generateTradingAlertPredictions(): Promise<void> {
+    await this.runTradingAlertAction('generate');
+  }
+
+  async runTradingAlerts(): Promise<void> {
+    await this.runTradingAlertAction('run');
+  }
+
+  async testTradingAlertEmail(): Promise<void> {
+    await this.runTradingAlertAction('email');
+  }
+
+  async prepareTradingAlertWhatsApp(): Promise<void> {
+    if (!this.tradingAlertsApiKey().trim()) {
+      this.tradingAlertsError.set('Enter the configured Trading Alerts admin API key.');
+      return;
+    }
+    this.tradingAlertsLoading.set(true);
+    this.tradingAlertsError.set('');
+    try {
+      const result = await this.api.getTradingAlertWhatsApp(this.tradingAlertsApiKey().trim());
+      this.tradingAlertsWhatsApp.set(result);
+      this.tradingAlertsNotice.set(result.notice);
+      window.open(result.url, '_blank', 'noopener,noreferrer');
+      await this.loadTradingAlertsDashboard();
+    } catch (error: unknown) {
+      this.tradingAlertsError.set(this.apiErrorMessage(error, 'WhatsApp message could not be prepared.'));
+    } finally {
+      this.tradingAlertsLoading.set(false);
+    }
+  }
+
+  private async runTradingAlertAction(action: 'generate' | 'run' | 'email'): Promise<void> {
+    if (!this.tradingAlertsApiKey().trim()) {
+      this.tradingAlertsError.set('Enter the configured Trading Alerts admin API key.');
+      return;
+    }
+    this.tradingAlertsLoading.set(true);
+    this.tradingAlertsError.set('');
+    try {
+      if (action === 'generate') {
+        await this.api.generateTradingAlertPredictions(this.tradingAlertsApiKey().trim());
+        this.tradingAlertsNotice.set('A fresh 60%+ validated prediction snapshot was generated.');
+      } else if (action === 'run') {
+        const result = await this.api.runTradingAlerts(this.tradingAlertsApiKey().trim());
+        this.tradingAlertsNotice.set(`Scheduler run finished with status: ${result.status}.`);
+      } else {
+        const result = await this.api.testTradingAlertEmail(this.tradingAlertsApiKey().trim());
+        this.tradingAlertsNotice.set(`Test email sent to ${result.recipient}.`);
+      }
+      await this.loadTradingAlertsDashboard();
+    } catch (error: unknown) {
+      this.tradingAlertsError.set(this.apiErrorMessage(error, 'The Trading Alerts action could not be completed.'));
+    } finally {
+      this.tradingAlertsLoading.set(false);
+    }
+  }
+
+  private apiErrorMessage(error: unknown, fallback: string): string {
+    return error instanceof HttpErrorResponse && typeof error.error?.detail === 'string'
+      ? error.error.detail
+      : fallback;
   }
 
   searchStockAnalystInstruments(query: string): void {
@@ -283,6 +443,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.stockAnalystExchange.set(instrument.exchange);
     this.stockAnalystSearchResults.set([]);
     this.stockAnalystError.set('');
+    this.stockAnalystTrainingNotice.set('');
   }
 
   setStockAnalystStrategy(value: string): void {
@@ -301,7 +462,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   async submitStockAnalystQuestion(): Promise<void> {
-    if (this.stockAnalystLoading()) return;
+    if (this.stockAnalystLoading() || this.stockAnalystTraining()) return;
     const symbol = this.stockAnalystSymbol().trim().toUpperCase();
     const question = this.stockAnalystQuestion().trim() || 'Analyze this stock using the selected strategy.';
     if (!symbol) {
@@ -317,6 +478,7 @@ export class AppComponent implements OnInit, OnDestroy {
     ]);
     this.stockAnalystQuestion.set('');
     this.stockAnalystError.set('');
+    this.stockAnalystTrainingNotice.set('');
     this.stockAnalystLoading.set(true);
     try {
       const analysis = await this.api.analyzeStockForChat({
@@ -342,6 +504,56 @@ export class AppComponent implements OnInit, OnDestroy {
       ]);
     } finally {
       this.stockAnalystLoading.set(false);
+    }
+  }
+
+  async trainStockAnalystModel(): Promise<void> {
+    const analysis = this.stockAnalystAnalysis();
+    if (!analysis || this.stockAnalystLoading() || this.stockAnalystTraining()) return;
+
+    this.stockAnalystTraining.set(true);
+    this.stockAnalystTrainingNotice.set('Training and validating this stock model. This may take a few minutes.');
+    this.stockAnalystError.set('');
+    try {
+      const result = await this.api.trainAiStockModel(analysis.instrument.symbol);
+      if (result.status !== 'ready') {
+        this.stockAnalystTrainingNotice.set(
+          result.message || `Model training did not pass validation (${result.validation_status || result.status}).`
+        );
+        return;
+      }
+
+      const refreshed = await this.api.analyzeStockForChat({
+        symbol: analysis.instrument.symbol,
+        exchange: analysis.instrument.exchange,
+        strategy: analysis.strategy.strategy,
+        question: analysis.question || 'Analyze this stock using the selected strategy.',
+        conversation: this.stockAnalystConversation()
+          .slice(-8)
+          .map(({ role, content }) => ({ role, content }))
+      });
+      this.stockAnalystAnalysis.set(refreshed);
+      this.stockAnalystConversation.update(messages => {
+        const assistantOffset = [...messages].reverse().findIndex(message => message.role === 'assistant');
+        if (assistantOffset < 0) return messages;
+        const assistantIndex = messages.length - 1 - assistantOffset;
+        return messages.map((message, index) => index === assistantIndex
+          ? { ...message, content: refreshed.assistant_message }
+          : message);
+      });
+      this.stockAnalystTrainingNotice.set(
+        refreshed.prediction.bullish_probability === null
+          ? `Training completed, but this model did not produce a validated probability: ${refreshed.prediction.message || refreshed.prediction.model_status || 'validation unavailable'}.`
+          : 'Model passed validation. The analysis and prediction have been refreshed.'
+      );
+    } catch (error: unknown) {
+      this.stockAnalystTrainingNotice.set(
+        error instanceof HttpErrorResponse && typeof error.error?.detail === 'string'
+          ? error.error.detail
+          : 'Model training could not complete. Check the API logs and stored daily market history, then retry.'
+      );
+    } finally {
+      this.stockAnalystTraining.set(false);
     }
   }
 
@@ -417,6 +629,9 @@ export class AppComponent implements OnInit, OnDestroy {
         });
       }
     }
+    for (const pick of this.expandedAiStockPicks()) {
+      picks.set(pick.symbol, pick);
+    }
     return [...picks.values()];
   }
 
@@ -442,6 +657,16 @@ export class AppComponent implements OnInit, OnDestroy {
 
   aiPickPrediction(symbol: string): AiStockDirectionResponse | null {
     return this.aiStockPredictions()[symbol] ?? null;
+  }
+
+  aiPickForecastLabel(prediction: AiStockDirectionResponse | null): string {
+    if (prediction?.trend_classification) {
+      return `5-session trend: ${prediction.trend_classification}`;
+    }
+    if (prediction?.status === 'ready') {
+      return `Next-session direction: ${prediction.direction ?? 'unavailable'}`;
+    }
+    return prediction ? 'Trend forecast unavailable' : 'Forecast loading';
   }
 
   async loadAiStockPrediction(symbol: string): Promise<void> {
@@ -760,7 +985,67 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   aiPickLiveQuote(pick: AiStockPick): LiveStockQuote | null {
-    return this.stockQuotes()?.quotes.find(quote => quote.symbol === pick.symbol) ?? null;
+    return this.expandedStockQuotes()[pick.symbol]
+      ?? this.stockQuotes()?.quotes.find(quote => quote.symbol === pick.symbol)
+      ?? null;
+  }
+
+  searchAiUniverse(value: string): void {
+    this.aiUniverseSearchQuery.set(value);
+    if (this.aiUniverseSearchTimer) clearTimeout(this.aiUniverseSearchTimer);
+    const query = value.trim();
+    const requestId = ++this.aiUniverseSearchRequestId;
+    this.aiUniverseSearchError.set('');
+    this.aiUniverseSearchNotice.set('');
+    if (query.length < 2) {
+      this.aiUniverseSearchResults.set([]);
+      this.aiUniverseSearchLoading.set(false);
+      return;
+    }
+    this.aiUniverseSearchLoading.set(true);
+    this.aiUniverseSearchTimer = setTimeout(() => {
+      void this.api.searchStockCatalog(query, 12)
+        .then(response => {
+          if (requestId === this.aiUniverseSearchRequestId && this.aiUniverseSearchQuery().trim() === query) {
+            this.aiUniverseSearchResults.set(response.instruments);
+            this.aiUniverseSearchNotice.set(
+              [response.warning, response.persistenceWarning].filter((item): item is string => !!item).join(' ')
+            );
+          }
+        })
+        .catch((error: unknown) => {
+          if (requestId === this.aiUniverseSearchRequestId) {
+            this.aiUniverseSearchResults.set([]);
+            this.aiUniverseSearchError.set(this.apiErrorMessage(error, 'The expanded NSE universe could not be searched.'));
+          }
+        })
+        .finally(() => {
+          if (requestId === this.aiUniverseSearchRequestId) this.aiUniverseSearchLoading.set(false);
+        });
+    }, 250);
+  }
+
+  async addAiUniverseStock(instrument: StockCatalogInstrument): Promise<void> {
+    const pick: AiStockPick = {
+      id: instrument.symbol,
+      companyName: instrument.name,
+      symbol: instrument.symbol,
+      exchange: 'NSE',
+      sector: null
+    };
+    this.expandedAiStockPicks.update(current =>
+      current.some(item => item.symbol === pick.symbol) ? current : [...current, pick]
+    );
+    this.selectedAiPickId.set(pick.id);
+    this.aiUniverseSearchError.set('');
+
+    const quoteRequest = this.api.getStockQuote(pick.symbol)
+      .then(quote => this.expandedStockQuotes.update(current => ({ ...current, [quote.symbol]: quote })))
+      .catch((error: unknown) => {
+        this.aiUniverseSearchError.set(this.apiErrorMessage(error, `A live quote is unavailable for ${pick.symbol}.`));
+      });
+    await Promise.all([quoteRequest, this.loadAiStockPrediction(pick.symbol)]);
+    void this.loadAiStockHistory(pick.id);
   }
 
   get aiPickHistoryRows(): StockHistoryCandle[] {
@@ -780,16 +1065,23 @@ export class AppComponent implements OnInit, OnDestroy {
     this.aiHistoryNotice.set('');
     this.aiModelTrainingNotice.set('');
     try {
-      const result = await this.api.syncStockHistory();
+      const selectedSymbol = this.selectedAiStockPick?.symbol;
+      const isExpandedStock = !!selectedSymbol
+        && this.expandedAiStockPicks().some(pick => pick.symbol === selectedSymbol);
+      const result = isExpandedStock && selectedSymbol
+        ? await this.api.syncStockHistoryForSymbol(selectedSymbol)
+        : await this.api.syncStockHistory();
       this.aiHistoryNotice.set(result.status === 'ok'
         ? `Daily history updated for ${result.syncedSymbols.length} symbols.`
         : `History updated with warnings: ${result.warnings.join(' · ')}`);
-      const selectedSymbol = this.selectedAiStockPick?.symbol;
       const refreshes: Promise<unknown>[] = [
         this.loadStockQuotes(),
         this.loadAiStockOpportunities()
       ];
-      if (selectedSymbol) refreshes.push(this.loadAiStockHistory(selectedSymbol));
+      if (selectedSymbol) {
+        refreshes.push(this.loadAiStockHistory(selectedSymbol));
+        if (isExpandedStock) refreshes.push(this.loadAiStockPrediction(selectedSymbol));
+      }
       await Promise.all(refreshes);
       this.aiModelTrainingNotice.set(
         'History was refreshed and model statuses were rechecked. This sync does not train models automatically.'
@@ -896,7 +1188,13 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   get stockRows(): LiveStockQuote[] {
-    return (this.stockQuotes()?.quotes ?? []).filter(quote => quote.type === 'EQUITY');
+    const quotes = new Map(
+      (this.stockQuotes()?.quotes ?? [])
+        .filter(quote => quote.type === 'EQUITY')
+        .map(quote => [quote.symbol, quote])
+    );
+    for (const quote of Object.values(this.expandedStockQuotes())) quotes.set(quote.symbol, quote);
+    return [...quotes.values()];
   }
 
   get filteredStockRows(): LiveStockQuote[] {
@@ -963,6 +1261,54 @@ export class AppComponent implements OnInit, OnDestroy {
 
   updateStockSearch(value: string): void {
     this.stockSearch.set(value);
+    if (this.stockCatalogSearchTimer) clearTimeout(this.stockCatalogSearchTimer);
+    const query = value.trim();
+    const requestId = ++this.stockCatalogRequestId;
+    if (query.length < 2) {
+      this.stockCatalogResults.set([]);
+      this.stockCatalogTotal.set(0);
+      this.stockCatalogError.set('');
+      this.stockCatalogNotice.set('');
+      this.stockCatalogLoading.set(false);
+      return;
+    }
+    this.stockCatalogLoading.set(true);
+    this.stockCatalogTotal.set(0);
+    this.stockCatalogError.set('');
+    this.stockCatalogNotice.set('');
+    this.stockCatalogSearchTimer = setTimeout(() => {
+      void this.api.searchStockCatalog(query, 20)
+        .then(response => {
+          if (requestId !== this.stockCatalogRequestId || this.stockSearch().trim() !== query) return;
+          this.stockCatalogResults.set(response.instruments);
+          this.stockCatalogTotal.set(response.total);
+          this.stockCatalogNotice.set(
+            [response.warning, response.persistenceWarning].filter((item): item is string => !!item).join(' ')
+          );
+        })
+        .catch((error: unknown) => {
+          if (requestId !== this.stockCatalogRequestId) return;
+          this.stockCatalogResults.set([]);
+          this.stockCatalogError.set(this.apiErrorMessage(error, 'The NSE stock catalog could not be loaded.'));
+        })
+        .finally(() => {
+          if (requestId === this.stockCatalogRequestId) this.stockCatalogLoading.set(false);
+        });
+    }, 250);
+  }
+
+  async loadCatalogStockQuote(instrument: StockCatalogInstrument): Promise<void> {
+    this.stockQuoteLoadingSymbol.set(instrument.symbol);
+    this.stockError.set('');
+    try {
+      const quote = await this.api.getStockQuote(instrument.symbol);
+      this.expandedStockQuotes.update(current => ({ ...current, [quote.symbol]: quote }));
+      this.setSelectedStockSymbol(quote.symbol);
+    } catch (error: unknown) {
+      this.stockError.set(this.apiErrorMessage(error, `A live Yahoo Finance quote is unavailable for ${instrument.symbol}.`));
+    } finally {
+      this.stockQuoteLoadingSymbol.set('');
+    }
   }
 
   setSelectedStockSymbol(symbol: string): void {

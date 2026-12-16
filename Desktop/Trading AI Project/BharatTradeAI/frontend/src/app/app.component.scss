@@ -71,6 +71,16 @@ h1, h2, h3, p { margin-top: 0; }h1 { margin-bottom: 7px; font-size: clamp(26px, 
 .market-filter-row label { display: grid; min-width: 170px; gap: 5px; color: #78857c; font: 9px var(--mono); text-transform: uppercase; }
 .market-filter-row select, .market-filter-row input { min-height: 34px; max-width: 300px; padding: 0 9px; border: 1px solid var(--line); background: #fff; color: #34473d; font: 11px var(--sans); text-transform: none; }
 .market-filter-row > span { margin-left: auto; padding-bottom: 9px; color: #829087; font: 9px var(--mono); }
+.stock-catalog-results, .ai-universe-results { margin: 10px 0 16px; border: 1px solid #e6ebe5; background: #fbfcfa; }
+.stock-catalog-heading, .stock-catalog-row, .ai-universe-result { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; }
+.stock-catalog-row + .stock-catalog-row, .ai-universe-result + .ai-universe-result { border-top: 1px solid #edf0ec; }
+.stock-catalog-row > div, .ai-universe-result > span { display: grid; min-width: 0; gap: 3px; }
+.stock-catalog-row strong, .ai-universe-result strong { color: #34483e; font: 10px var(--mono); }
+.stock-catalog-row span, .ai-universe-result small { overflow: hidden; color: #78857c; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.ai-universe-browser { display: grid; gap: 12px; margin: 14px 0; }
+.ai-universe-browser h2 { margin: 0 0 5px; font-size: 15px; }
+.ai-universe-browser > label { display: grid; max-width: 470px; gap: 5px; }
+.ai-universe-feedback { color: #78857c; font-size: 10px; }
 .stock-quote-warning { margin-top: 6px; font-size: 9px; }
 .stock-chart-panel { margin-top: 14px; }
 .stock-chart-caption { margin: 13px 0 5px; color: #78857c; font-size: 10px; }
@@ -86,5 +96,6 @@ h1, h2, h3, p { margin-top: 0; }h1 { margin-bottom: 7px; font-size: clamp(26px, 
 @media (max-width: 720px) {
   .market-freshness-line { align-items: flex-start; flex-direction: column; }.market-freshness-line span + span { padding-left: 0; border-left: 0; }
   .market-filter-row { align-items: stretch; flex-direction: column; }.market-filter-row label, .market-filter-row select, .market-filter-row input { width: 100%; max-width: none; }.market-filter-row > span { margin-left: 0; padding: 0; }
+  .stock-catalog-row, .ai-universe-result { align-items: flex-start; flex-direction: column; }
   .stock-chart-panel .stock-list-heading { align-items: flex-start; flex-direction: column; }.compact-tabs { width: 100%; }.stock-chart-range { flex-wrap: wrap; }
 }

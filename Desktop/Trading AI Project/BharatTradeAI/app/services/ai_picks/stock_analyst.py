@@ -28,6 +28,11 @@ from app.indicators.technical import (
     compute_vwap,
 )
 from app.services.ai_picks.news_models import AIStockArticleSentiment, AIStockNews
+from app.services.market.instrument_catalog import (
+    InstrumentCatalogUnavailable,
+    get_nse_equity_catalog,
+    resolve_nse_equity,
+)
 from app.services.ai_picks.prediction import (
     PredictionModelUnavailable,
     get_stock_direction_prediction,
@@ -38,6 +43,7 @@ from app.services.market.live_quotes import (
     _fetch_chart_result,
     _fetch_quote,
 )
+from app.services.market.yahoo_fundamentals import fetch_yahoo_fundamentals
 from app.services.sentiment.registry import DEFAULT_MODEL_ID
 from config.settings import settings
 
@@ -86,7 +92,7 @@ def _log_context(symbol: str, strategy: str) -> dict[str, Any]:
 
 
 def search_analyst_instruments(query: str, limit: int = 20) -> list[dict[str, str]]:
-    """Search active NSE/BSE equities plus the configured Yahoo watchlist."""
+    """Search the current NSE equity master, active BSE equities, and configured watchlist."""
     normalized = query.strip().upper()
     results: dict[tuple[str, str], dict[str, str]] = {}
     for instrument in AI_STOCK_UNIVERSE:
@@ -97,6 +103,19 @@ def search_analyst_instruments(query: str, limit: int = 20) -> list[dict[str, st
             "name": instrument["name"],
             "exchange": instrument["exchange"],
         }
+
+    try:
+        catalog, _ = get_nse_equity_catalog()
+        for instrument in catalog:
+            if normalized and normalized not in instrument["symbol"] and normalized not in instrument["name"].upper():
+                continue
+            results[(instrument["symbol"], "NSE")] = {
+                "symbol": instrument["symbol"],
+                "name": instrument["name"],
+                "exchange": "NSE",
+            }
+    except InstrumentCatalogUnavailable as exc:
+        logger.warning("NSE analyst search is limited to previously tracked symbols: %s", exc)
 
     db = SessionLocal()
     try:
@@ -141,6 +160,18 @@ def _resolve_instrument(symbol: str, exchange: str) -> dict[str, str]:
             "type": "EQUITY",
             "yahoo_symbol": known["yahoo_symbol"],
         }
+
+    if normalized_exchange == "NSE":
+        try:
+            catalog_instrument = resolve_nse_equity(normalized_symbol)
+        except InstrumentCatalogUnavailable as exc:
+            logger.warning("Could not resolve %s from the current NSE master: %s", normalized_symbol, exc)
+            catalog_instrument = None
+        if catalog_instrument is not None:
+            return {
+                **catalog_instrument,
+                "type": "EQUITY",
+            }
 
     db = SessionLocal()
     try:
@@ -312,15 +343,25 @@ def _analysis_evidence(
         add(f"signal_{item['id']}", item.get("label"))
     fundamental_metrics = fundamental.get("metrics", {})
     for label, value in (
+        ("revenue", fundamental_metrics.get("revenue")),
+        ("net profit", fundamental_metrics.get("profit")),
         ("EPS", fundamental_metrics.get("eps")),
         ("ROE", fundamental_metrics.get("roe")),
         ("ROCE", fundamental_metrics.get("roce")),
         ("debt-to-equity", fundamental_metrics.get("debt_to_equity")),
+        ("operating cash flow", fundamental_metrics.get("operating_cash_flow")),
         ("P/E", fundamental_metrics.get("valuation", {}).get("pe")),
         ("P/B", fundamental_metrics.get("valuation", {}).get("pb")),
     ):
         if isinstance(value, (int, float)):
-            add(f"fundamental_{re.sub(r'[^a-z0-9]+', '_', label.casefold()).strip('_')}", f"Yahoo Finance fundamental metadata — {label}: {value:.2f}.")
+            add(f"fundamental_{re.sub(r'[^a-z0-9]+', '_', label.casefold()).strip('_')}", f"Yahoo Finance company financials — {label}: {value:.2f}.")
+    health = fundamental.get("financial_health", {})
+    if health.get("status") == "ready":
+        add(
+            "fundamental_health",
+            f"Transparent rule-based fundamental screen: {health['score']}/100, "
+            f"{health['label']}; {health['rationale']}",
+        )
     if news.get("sentiment_label") != "unavailable":
         add("news_sentiment", f"Stored FinBERT news sentiment: {news['sentiment_label']} from {news['analyzed_article_count']} analyzed articles.")
     for index, article in enumerate(news.get("articles", [])[:3]):
@@ -500,34 +541,246 @@ def _technical_analysis(
     }
 
 
-def _fundamental_analysis(meta: dict[str, Any], price: float | None) -> dict[str, Any]:
+def _fundamental_analysis(
+    meta: dict[str, Any],
+    price: float | None,
+    statement_data: dict[str, Any],
+) -> dict[str, Any]:
+    series = statement_data.get("series", {})
+    annual_fields = {
+        "revenue": "annualOperatingRevenue",
+        "profit": "annualNetIncome",
+        "equity": "annualStockholdersEquity",
+        "debt": "annualTotalDebt",
+        "ebit": "annualEBIT",
+        "operating_cash_flow": "annualOperatingCashFlow",
+    }
+    annual_by_field_and_date = {
+        field: {item["as_of_date"]: item["value"] for item in series.get(series_name, [])}
+        for field, series_name in annual_fields.items()
+    }
+    if not annual_by_field_and_date["ebit"]:
+        annual_by_field_and_date["ebit"] = {
+            item["as_of_date"]: item["value"]
+            for item in series.get("annualOperatingIncome", [])
+        }
+    annual_core_fields = ("revenue", "profit", "equity", "debt", "operating_cash_flow")
+    annual_dates = sorted(
+        set.intersection(*(set(annual_by_field_and_date[field]) for field in annual_core_fields))
+    )
+    latest_annual = {
+        field: values[annual_dates[-1]]
+        for field, values in annual_by_field_and_date.items()
+        if annual_dates and annual_dates[-1] in values
+    }
+    previous_annual = {
+        field: values[annual_dates[-2]]
+        for field, values in annual_by_field_and_date.items()
+        if len(annual_dates) > 1 and annual_dates[-2] in values
+    }
+
+    quarterly_fields = {
+        "revenue": "quarterlyOperatingRevenue",
+        "profit": "quarterlyNetIncome",
+        "ebit": "quarterlyEBIT",
+        "equity": "quarterlyStockholdersEquity",
+        "debt": "quarterlyTotalDebt",
+    }
+    quarterly_by_field_and_date = {
+        field: {item["as_of_date"]: item["value"] for item in series.get(series_name, [])}
+        for field, series_name in quarterly_fields.items()
+    }
+    quarterly_dates = sorted(
+        set.intersection(
+            *(set(quarterly_by_field_and_date[field]) for field in ("revenue", "profit"))
+        )
+    )
+    latest_quarter = {
+        field: values[quarterly_dates[-1]]
+        for field, values in quarterly_by_field_and_date.items()
+        if quarterly_dates and quarterly_dates[-1] in values
+    }
+    previous_quarter = {
+        field: values[quarterly_dates[-2]]
+        for field, values in quarterly_by_field_and_date.items()
+        if len(quarterly_dates) > 1 and quarterly_dates[-2] in values
+    }
     inputs = {
         "price": price,
         "eps": meta.get("epsTrailingTwelveMonths"),
         "book_value_per_share": meta.get("bookValue"),
         "market_cap": meta.get("marketCap"),
+        **latest_annual,
     }
-    analysis = analyze_fundamentals(inputs)
+    analysis = analyze_fundamentals(inputs, previous_annual or None)
+    analysis["operating_cash_flow"] = latest_annual.get("operating_cash_flow")
     available = [
         label for label, value in (
             ("EPS", analysis.get("eps")),
             ("P/E", analysis.get("valuation", {}).get("pe")),
             ("P/B", analysis.get("valuation", {}).get("pb")),
+            ("Revenue", analysis.get("revenue")),
+            ("Net profit", analysis.get("profit")),
+            ("ROE", analysis.get("roe")),
+            ("ROCE", analysis.get("roce")),
+            ("Debt/equity", analysis.get("debt_to_equity")),
+            ("Operating cash flow", analysis.get("operating_cash_flow")),
         ) if isinstance(value, (int, float))
     ]
+    revenue_growth = analysis.get("growth", {}).get("revenue")
+    profit_growth = analysis.get("growth", {}).get("profit")
+    roe = analysis.get("roe")
+    roce = analysis.get("roce")
+    debt_to_equity = analysis.get("debt_to_equity")
+    operating_cash_flow = analysis.get("operating_cash_flow")
+    components = {
+        "revenue_growth": {
+            "score": 20 if isinstance(revenue_growth, (int, float)) and revenue_growth > 0 else
+                     0 if isinstance(revenue_growth, (int, float)) else None,
+            "maximum": 20,
+            "value": revenue_growth,
+        },
+        "profit_growth": {
+            "score": 20 if isinstance(profit_growth, (int, float)) and profit_growth > 0 else
+                     0 if isinstance(profit_growth, (int, float)) else None,
+            "maximum": 20,
+            "value": profit_growth,
+        },
+        "roe": {
+            "score": 20 if isinstance(roe, (int, float)) and roe >= 15 else
+                     12 if isinstance(roe, (int, float)) and roe >= 10 else
+                     6 if isinstance(roe, (int, float)) and roe > 0 else
+                     0 if isinstance(roe, (int, float)) else None,
+            "maximum": 20,
+            "value": roe,
+        },
+        "roce": {
+            "score": 15 if isinstance(roce, (int, float)) and roce >= 15 else
+                     9 if isinstance(roce, (int, float)) and roce >= 10 else
+                     4 if isinstance(roce, (int, float)) and roce > 0 else
+                     0 if isinstance(roce, (int, float)) else None,
+            "maximum": 15,
+            "value": roce,
+        },
+        "debt_to_equity": {
+            "score": 15 if isinstance(debt_to_equity, (int, float)) and debt_to_equity <= 0.5 else
+                     10 if isinstance(debt_to_equity, (int, float)) and debt_to_equity <= 1 else
+                     5 if isinstance(debt_to_equity, (int, float)) and debt_to_equity <= 2 else
+                     0 if isinstance(debt_to_equity, (int, float)) else None,
+            "maximum": 15,
+            "value": debt_to_equity,
+        },
+        "operating_cash_flow": {
+            "score": 10 if isinstance(operating_cash_flow, (int, float)) and operating_cash_flow > 0 else
+                     0 if isinstance(operating_cash_flow, (int, float)) else None,
+            "maximum": 10,
+            "value": operating_cash_flow,
+        },
+    }
+    annual_revenue = series.get("annualOperatingRevenue", [])
+    annual_profit = series.get("annualNetIncome", [])
+    quarterly_revenue = series.get("quarterlyOperatingRevenue", [])
+    quarterly_profit = series.get("quarterlyNetIncome", [])
+    health_ready = (
+        statement_data.get("status") == "ready"
+        and len(annual_dates) >= 2
+        and bool(quarterly_dates)
+    )
+    scored_components = [item for item in components.values() if item["score"] is not None]
+    score = round(
+        sum(item["score"] for item in scored_components)
+        / sum(item["maximum"] for item in scored_components)
+        * 100
+    ) if scored_components else 0
+    recent_revenue = annual_revenue[-1]["value"] if annual_revenue else None
+    recent_profit = annual_profit[-1]["value"] if annual_profit else None
+    if not health_ready:
+        fundamental_recommendation = "NOT RATED"
+        health_label = "insufficient data"
+    elif score >= 70 and recent_revenue > 0 and recent_profit > 0:
+        fundamental_recommendation = "BUY"
+        health_label = "strong"
+    elif score < 35 or recent_profit <= 0:
+        fundamental_recommendation = "AVOID"
+        health_label = "weak"
+    else:
+        fundamental_recommendation = "HOLD"
+        health_label = "mixed"
+
+    missing_metrics = [
+        label for label, present in (
+            ("revenue growth", revenue_growth is not None),
+            ("profit growth", profit_growth is not None),
+            ("ROE", roe is not None),
+            ("ROCE", roce is not None),
+            ("debt-to-equity", debt_to_equity is not None),
+            ("operating cash flow", operating_cash_flow is not None),
+            ("quarterly/annual results", bool(annual_revenue and quarterly_revenue)),
+            ("dividend yield", isinstance(meta.get("dividendYield"), (int, float))),
+            ("peer comparison", False),
+        ) if not present
+    ]
+    annual_profit_by_date = {item["as_of_date"]: item["value"] for item in annual_profit}
+    quarterly_profit_by_date = {item["as_of_date"]: item["value"] for item in quarterly_profit}
+    annual_revenue_dates = {item["as_of_date"]: item["value"] for item in annual_revenue}
+    quarterly_revenue_dates = {item["as_of_date"]: item["value"] for item in quarterly_revenue}
+    annual_history = [
+        {
+            "period": period,
+            "revenue": annual_revenue_dates.get(period),
+            "net_profit": annual_profit_by_date.get(period),
+        }
+        for period in sorted(set(annual_revenue_dates) | set(annual_profit_by_date))[-5:]
+    ]
+    quarterly_history = [
+        {
+            "period": period,
+            "revenue": quarterly_revenue_dates.get(period),
+            "net_profit": quarterly_profit_by_date.get(period),
+        }
+        for period in sorted(set(quarterly_revenue_dates) | set(quarterly_profit_by_date))[-8:]
+    ]
+    rationale = (
+        f"Rule-based fundamental screen: {score}/100. It uses annual revenue/profit growth, "
+        "ROE, ROCE, debt/equity, and operating cash flow; it is not a calibrated price forecast "
+        "and is not adjusted for industry peers."
+        if health_ready else
+        statement_data.get("message") or "Not enough dated annual and quarterly statements to score this company."
+    )
     return {
-        "status": "partial" if available else "unavailable",
-        "source": "Yahoo Finance chart metadata",
+        "status": "ready" if health_ready else "partial" if available else "unavailable",
+        "source": statement_data.get("provider", "Yahoo Finance chart metadata"),
         "available_metrics": available,
         "metrics": analysis,
-        "missing_metrics": [
-            "revenue growth", "profit growth", "quarterly/annual results", "ROE", "ROCE",
-            "debt-to-equity", "operating margin", "cash flow", "dividend yield", "peer comparison",
-        ],
-        "message": (
-            "Only metrics returned by Yahoo Finance are shown. Financial statements and peer data are not exposed by the configured public chart feed."
-            if len(available) < 3 else None
-        ),
+        "missing_metrics": missing_metrics,
+        "financial_health": {
+            "status": "ready" if health_ready else "insufficient_data",
+            "score": score if health_ready else None,
+            "label": health_label,
+            "recommendation": fundamental_recommendation,
+            "score_components": components,
+            "annual_periods_available": len(annual_dates),
+            "quarterly_periods_available": len(quarterly_dates),
+            "latest_annual_period": annual_dates[-1] if annual_dates else None,
+            "latest_quarter_period": quarterly_dates[-1] if quarterly_dates else None,
+            "rationale": rationale,
+            "method": "transparent_rule_based_screen_not_validated_price_forecast",
+        },
+        "annual_history": annual_history,
+        "quarterly_history": quarterly_history,
+        "quarterly_change": analyze_fundamentals(
+            {
+                "revenue": latest_quarter.get("revenue"),
+                "profit": latest_quarter.get("profit"),
+            },
+            {
+                "revenue": previous_quarter.get("revenue"),
+                "profit": previous_quarter.get("profit"),
+            } if previous_quarter else None,
+        ).get("growth"),
+        "provider_status": statement_data.get("status", "unavailable"),
+        "retrieved_at": statement_data.get("retrieved_at"),
+        "message": None if health_ready else rationale,
     }
 
 
@@ -618,10 +871,69 @@ def _strategy_assessment(
     signals = technical["signals"]
     bullish_count = sum(item["polarity"] == "bullish" for item in signals)
     bearish_count = sum(item["polarity"] == "bearish" for item in signals)
-    if strategy in ("equity", "long_term") and fundamental["status"] != "ready":
+    financial_health = fundamental.get(
+        "financial_health",
+        {
+            "status": "insufficient_data",
+            "recommendation": "NOT RATED",
+            "rationale": "Dated company financial statements are unavailable.",
+        },
+    )
+    market_forecast = None
+    if strategy in ("equity", "long_term") and financial_health["status"] != "ready":
         recommendation = "NOT RATED"
-        reason = "Required company financial statements or peer metrics are unavailable; no buy/hold/avoid call is made."
+        reason = financial_health["rationale"]
         suitability = "insufficient_fundamental_evidence"
+        market_forecast = {
+            "status": "unavailable",
+            "horizon": "30 trading sessions" if strategy == "equity" else "multi-year",
+            "message": financial_health["rationale"],
+        }
+    elif strategy == "equity":
+        forecast = (prediction or {}).get("forecasts", {}).get("30d", {})
+        health = financial_health
+        recommendation = health["recommendation"]
+        suitability = "fundamental_screen_available"
+        reason = (
+            f"{health['rationale']} "
+            "The 30-session forecast is shown separately as market context, not as the fundamental rating."
+        )
+        market_forecast = {
+            "status": forecast.get("status", "unavailable"),
+            "horizon": "30 trading sessions",
+            "upward_probability": forecast.get("upward_probability"),
+            "expected_price": forecast.get("expected_price"),
+            "expected_price_range": forecast.get("expected_price_range"),
+            "message": forecast.get("message"),
+        }
+        if forecast.get("status") == "ready":
+            probability = forecast.get("upward_probability")
+            score = health["score"]
+            if probability >= 0.6 and score >= 60 and recommendation != "AVOID":
+                recommendation = "BUY"
+            elif probability <= 0.4 or score < 35:
+                recommendation = "AVOID"
+            else:
+                recommendation = "HOLD"
+            reason += (
+                f" Combined screen: fundamentals {score}/100 and validated 30-session "
+                f"upward probability {probability:.1%}; this is not a guaranteed outcome."
+            )
+        else:
+            suitability = "fundamental_screen_only_forecast_unavailable"
+    elif strategy == "long_term":
+        health = financial_health
+        recommendation = health["recommendation"]
+        suitability = "multi_year_fundamental_screen"
+        reason = (
+            f"{health['rationale']} A validated multi-year price forecast is not available; "
+            "the separate 30-session forecast must not be interpreted as a multi-year target."
+        )
+        market_forecast = {
+            "status": "not_modelled",
+            "horizon": "multi-year",
+            "message": "The available validated price model does not forecast a multi-year investment horizon.",
+        }
     elif (
         strategy == "swing"
         and prediction
@@ -690,6 +1002,7 @@ def _strategy_assessment(
             "long_term": "Multiple years",
         }[strategy],
         "technical_reference_plan": plan,
+        "market_forecast": market_forecast,
         "supporting_signals": signals,
     }
 
@@ -801,7 +1114,30 @@ def analyze_stock(
     )
 
     started = time.monotonic()
-    fundamentals = _fundamental_analysis(meta, price)
+    try:
+        statement_data = fetch_yahoo_fundamentals(instrument["yahoo_symbol"], now=now)
+        statement_status = statement_data["status"]
+        statement_message = statement_data.get("message")
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning(
+            "Stock analyst fundamentals unavailable symbol=%s: %s",
+            instrument["symbol"],
+            exc,
+        )
+        statement_data = {
+            "status": "unavailable",
+            "provider": "Yahoo Finance fundamentals timeseries",
+            "retrieved_at": None,
+            "series": {},
+            "missing_series": [],
+            "message": str(exc),
+        }
+        statement_status = "unavailable"
+        statement_message = str(exc)
+    _record_stage(stages, "fundamental_statements", statement_status, started, statement_message)
+
+    started = time.monotonic()
+    fundamentals = _fundamental_analysis(meta, price, statement_data)
     _record_stage(
         stages,
         "fundamentals",
@@ -848,10 +1184,19 @@ def analyze_stock(
 
     started = time.monotonic()
     prediction: dict[str, Any] | None
+    prediction_error: str | None = None
     try:
         prediction = get_stock_direction_prediction(instrument["symbol"])
-        if prediction.get("status") != "ready" or prediction.get("validation_status") != "out_of_sample_evaluated":
-            prediction_status = str(prediction.get("status", "not_validated"))
+        if (
+            prediction.get("status") != "ready"
+            or prediction.get("validation_status") != "out_of_sample_evaluated"
+            or prediction.get("calibration_status") != "sigmoid_calibrated_on_chronological_holdout"
+        ):
+            prediction_status = (
+                "not_validated"
+                if prediction.get("status") == "ready"
+                else str(prediction.get("status", "not_validated"))
+            )
         else:
             prediction_status = "ready"
         _record_stage(
@@ -863,6 +1208,7 @@ def analyze_stock(
         )
     except (PredictionModelUnavailable, ValueError) as exc:
         prediction = None
+        prediction_error = str(exc)
         logger.warning("Stock analyst validated model unavailable symbol=%s: %s", instrument["symbol"], exc)
         _record_stage(stages, "validated_prediction", "unavailable", started, str(exc))
 
@@ -878,6 +1224,7 @@ def analyze_stock(
         forecasts = prediction.get("forecasts", {})
         prediction_summary = {
             "status": "validated_binary_direction_model",
+            "model_status": "ready",
             "bullish_probability": upward,
             "bearish_probability": 1 - upward if isinstance(upward, (int, float)) else None,
             "sideways_probability": None,
@@ -892,11 +1239,22 @@ def analyze_stock(
     else:
         prediction_summary = {
             "status": "unavailable_or_not_validated",
+            "model_status": (
+                "not_validated"
+                if prediction and prediction.get("status") == "ready"
+                else str(prediction.get("status", "unavailable")) if prediction else "unavailable"
+            ),
+            "validation_status": prediction.get("validation_status") if prediction else None,
+            "market_data": prediction.get("market_data") if prediction else None,
             "bullish_probability": None,
             "bearish_probability": None,
             "sideways_probability": None,
             "sideways_status": "not_modelled",
-            "message": prediction.get("message") if prediction else "No validated model output is available; no probability is shown.",
+            "message": (
+                prediction_error
+                or (prediction.get("message") if prediction else None)
+                or "No validated model output is available; no probability is shown."
+            ),
         }
     strategy_assessments = [
         _strategy_assessment(item, price, technical, fundamentals, prediction)

@@ -1,5 +1,6 @@
 """Daily OHLCV history from the same Yahoo chart endpoint used by live quotes."""
 
+import logging
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -10,6 +11,12 @@ from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.database import SessionLocal
+from app.db.models import MarketInstrument
+from app.services.market.instrument_catalog import (
+    InstrumentCatalogUnavailable,
+    resolve_nse_equity,
+    yahoo_symbol_for_equity,
+)
 from app.services.market.live_quotes import (
     AI_STOCK_HISTORY_UNIVERSE as WATCHLIST,
     _fetch_chart_result,
@@ -17,6 +24,7 @@ from app.services.market.live_quotes import (
 )
 from app.services.market.models import Candle, MarketDataSync
 
+logger = logging.getLogger(__name__)
 TIMEFRAME = "1d"
 HISTORY_RANGE = "5y"
 INTRADAY_RANGES = {"1m": "1d", "5m": "5d", "15m": "1mo"}
@@ -67,7 +75,54 @@ def daily_history_sync_is_stale(*, now: datetime | None = None) -> bool:
 
 
 def _instrument(symbol: str) -> dict[str, str] | None:
-    return next((row for row in WATCHLIST if row["symbol"] == symbol.upper()), None)
+    normalized = symbol.strip().upper()
+    tracked = next((row for row in WATCHLIST if row["symbol"] == normalized), None)
+    if tracked is not None:
+        return tracked
+
+    db = SessionLocal()
+    try:
+        record = (
+            db.query(MarketInstrument)
+            .filter(
+                MarketInstrument.symbol == normalized,
+                MarketInstrument.exchange.in_(("NSE", "BSE")),
+                MarketInstrument.is_active.is_(True),
+                func.lower(MarketInstrument.instrument_type).in_(("stock", "equity")),
+            )
+            .one_or_none()
+        )
+    except SQLAlchemyError:
+        logger.exception("Could not resolve historical market instrument %s.", normalized)
+        raise
+    finally:
+        db.close()
+    if record is not None and (record.exchange or "").upper() == "NSE":
+        return {
+            "symbol": normalized,
+            "name": normalized,
+            "exchange": "NSE",
+            "type": "EQUITY",
+            "yahoo_symbol": yahoo_symbol_for_equity(normalized, "NSE"),
+        }
+
+    try:
+        nse_instrument = resolve_nse_equity(normalized)
+    except InstrumentCatalogUnavailable as exc:
+        logger.warning("Could not resolve NSE market instrument %s: %s", normalized, exc)
+        nse_instrument = None
+    if nse_instrument is not None:
+        return nse_instrument
+
+    if record is None:
+        return None
+    return {
+        "symbol": normalized,
+        "name": normalized,
+        "exchange": "BSE",
+        "type": "EQUITY",
+        "yahoo_symbol": yahoo_symbol_for_equity(normalized, "BSE"),
+    }
 
 
 def _utc_datetime(epoch: Any) -> datetime | None:
@@ -287,6 +342,70 @@ def sync_daily_history(*, manual: bool = False) -> dict[str, Any]:
             "syncedAt": synced_at.isoformat(),
             "syncedSymbols": synced_symbols,
             "warnings": warnings,
+        }
+    finally:
+        _sync_lock.release()
+
+
+def sync_daily_history_for_symbol(symbol: str, *, manual: bool = False) -> dict[str, Any]:
+    """Refresh daily history for one catalog-listed stock when a user requests it."""
+    instrument = _instrument(symbol)
+    if instrument is None:
+        raise ValueError(f"Unsupported market symbol: {symbol}.")
+    if not _sync_lock.acquire(blocking=False):
+        raise SyncInProgressError("A daily market history sync is already in progress.")
+
+    try:
+        synced_at = datetime.now(timezone.utc)
+        if manual:
+            db = SessionLocal()
+            try:
+                last_sync = (
+                    db.query(MarketDataSync.last_synced_at)
+                    .filter_by(
+                        symbol=instrument["symbol"],
+                        exchange=instrument["exchange"],
+                        timeframe=TIMEFRAME,
+                    )
+                    .scalar()
+                )
+            finally:
+                db.close()
+            if last_sync is not None:
+                if last_sync.tzinfo is None:
+                    last_sync = last_sync.replace(tzinfo=timezone.utc)
+                if synced_at - last_sync < SYNC_COOLDOWN:
+                    raise SyncCooldownError(
+                        f"{instrument['symbol']} history was synced recently. Please try again later."
+                    )
+
+        try:
+            bars = _fetch_daily_bars(instrument)
+            _persist_bars_and_sync(instrument, bars, synced_at)
+        except (requests.RequestException, ValueError, SQLAlchemyError) as exc:
+            message = str(exc) or exc.__class__.__name__
+            if not isinstance(exc, SQLAlchemyError):
+                _persist_sync_error(instrument, message, synced_at)
+            if isinstance(exc, SQLAlchemyError):
+                raise
+            return {
+                "status": "error",
+                "provider": "Yahoo Finance",
+                "timeframe": TIMEFRAME,
+                "range": HISTORY_RANGE,
+                "syncedAt": synced_at.isoformat(),
+                "syncedSymbols": [],
+                "warnings": [f"{instrument['symbol']}: {message}"],
+            }
+
+        return {
+            "status": "ok",
+            "provider": "Yahoo Finance",
+            "timeframe": TIMEFRAME,
+            "range": HISTORY_RANGE,
+            "syncedAt": synced_at.isoformat(),
+            "syncedSymbols": [instrument["symbol"]],
+            "warnings": [],
         }
     finally:
         _sync_lock.release()

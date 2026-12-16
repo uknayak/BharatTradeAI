@@ -41,3 +41,11 @@ def test_fundamental_agent_and_zero_denominators_are_safe():
     assert result["analysis"]["margins"]["net"] is None
     assert result["analysis"]["roe"] is None
     assert result["analysis"]["valuation"]["pe"] is None
+
+
+def test_roce_is_unavailable_without_reported_operating_profit():
+    result = analyze_fundamentals(
+        {"profit": 100, "equity": 500, "debt": 200, "interest_expense": 10}
+    )
+
+    assert result["roce"] is None

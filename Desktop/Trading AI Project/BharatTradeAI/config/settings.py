@@ -25,6 +25,18 @@ class Settings(BaseSettings):
     nse_base_url: str = "https://www.nseindia.com"
     bse_base_url: str = "https://www.bseindia.com"
     news_data_api_key: str = ""
+    trading_alerts_api_key: str = ""
+    trading_alerts_admin_user_id: str = "local-admin"
+    trading_alerts_schedule_hour: int = 8
+    trading_alerts_schedule_minute: int = 30
+    trading_alerts_holidays: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_use_tls: bool = True
+    smtp_use_ssl: bool = False
 
     discord_webhook_url: str = ""
     telegram_bot_token: str = ""
