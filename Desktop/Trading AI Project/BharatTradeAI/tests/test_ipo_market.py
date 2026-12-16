@@ -1,3 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 import requests
 from fastapi.testclient import TestClient
 
@@ -22,6 +25,7 @@ def test_market_routes_proxy_all_xflot_resources(monkeypatch):
 
     monkeypatch.setattr(ipo_market.requests, "get", fake_get)
     monkeypatch.setattr(ipo_market, "_cache", {})
+    monkeypatch.setattr(ipo_market, "_endpoint_locks", {})
 
     client = TestClient(app)
     responses = [
@@ -71,6 +75,35 @@ def test_market_data_cache_limits_upstream_polling(monkeypatch):
     assert second["dataFreshness"]["status"] == "fresh"
     assert second["dataFreshness"]["cacheAgeSeconds"] >= 0
     assert calls == 1
+
+
+def test_distinct_market_endpoints_fetch_concurrently(monkeypatch):
+    from app.data import ipo_market
+
+    barrier = Barrier(2)
+    calls = []
+
+    class DummyResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"ok": True, "disclaimer": "Xflot disclaimer"}
+
+    def fake_get(url, timeout):
+        calls.append(url)
+        barrier.wait(timeout=3)
+        return DummyResponse()
+
+    monkeypatch.setattr(ipo_market.requests, "get", fake_get)
+    monkeypatch.setattr(ipo_market, "_cache", {})
+    monkeypatch.setattr(ipo_market, "_endpoint_locks", {})
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(ipo_market.fetch_market_data, ["ipos", "deals"]))
+
+    assert all(result["dataFreshness"]["status"] == "fresh" for result in results)
+    assert len(calls) == 2
 
 
 def test_market_data_returns_last_success_with_stale_status(monkeypatch):

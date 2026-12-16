@@ -129,6 +129,7 @@ def _date_timestamp(value: str | None) -> datetime | None:
 def _snapshot_payload(opportunities: dict[str, Any]) -> dict[str, Any]:
     stocks = []
     for item in opportunities.get("opportunities", []):
+        test_metrics = item.get("historical_test_metrics") or {}
         stocks.append({
             "company_name": item["company_name"],
             "symbol": item["symbol"],
@@ -136,6 +137,8 @@ def _snapshot_payload(opportunities: dict[str, Any]) -> dict[str, Any]:
             "current_price": item["current_price"],
             "expected_price_range": item.get("expected_price_range"),
             "upward_probability": item["upward_probability"],
+            "holdout_sample_count": test_metrics.get("sample_count"),
+            "holdout_brier_score": test_metrics.get("brier_score"),
             "risk_level": item["risk_classification"]["level"],
             "gemma_explanation": item.get("gemma_explanation"),
             "prediction_timestamp": item["prediction_timestamp"],
@@ -212,13 +215,19 @@ def _format_range(value: Any) -> str:
     return f"{_format_price(low)} - {_format_price(high)}"
 
 
+def _format_brier_score(value: Any) -> str:
+    if not isinstance(value, (int, float)) or not math.isfinite(value):
+        return "Unavailable"
+    return f"{value:.3f}"
+
+
 def render_plain_message(snapshot: TradingPredictionSnapshot) -> str:
     payload = _snapshot_data(snapshot)
     lines = [
-        "BharatTradeAI - Daily Stock Analysis",
+        "BharatTradeAI - Daily Stock Alert",
         f"Trading Date: {snapshot.trading_date.isoformat()}",
         "",
-        "Today's Predicted Growing Stocks:",
+        "Today's Qualifying Stock Signals:",
     ]
     for stock in payload["stocks"]:
         lines.extend([
@@ -227,9 +236,10 @@ def render_plain_message(snapshot: TradingPredictionSnapshot) -> str:
             f"Exchange: {stock['exchange']}",
             f"Reference Price: {_format_price(stock['current_price'])}",
             f"Predicted Range: {_format_range(stock['expected_price_range'])}",
-            f"Expected Movement: Not guaranteed; validated upward probability "
+            f"Upward probability (not model accuracy): "
             f"{stock['upward_probability'] * 100:.1f}%",
-            f"Prediction Confidence: {stock['upward_probability'] * 100:.1f}%",
+            f"Chronological holdout: {stock.get('holdout_sample_count') or 'Unavailable'} observations; "
+            f"Brier score {_format_brier_score(stock.get('holdout_brier_score'))} (lower is better)",
             f"Risk: {stock['risk_level']}",
         ])
         explanation = stock.get("gemma_explanation") or {}
@@ -253,19 +263,22 @@ def render_email_html(snapshot: TradingPredictionSnapshot) -> str:
             f"<td>{escape(_format_price(stock['current_price']))}</td>"
             f"<td>{escape(_format_range(stock['expected_price_range']))}</td>"
             f"<td>{stock['upward_probability'] * 100:.1f}%</td>"
+            f"<td>{escape(str(stock.get('holdout_sample_count') or 'Unavailable'))} observations · "
+            f"Brier {_format_brier_score(stock.get('holdout_brier_score'))}</td>"
             f"<td>{escape(stock['risk_level'])}</td>"
             f"<td>{escape(explanation)}</td>"
             "</tr>"
         )
-    table_rows = "".join(rows) or '<tr><td colspan="7">No qualifying stocks identified.</td></tr>'
+    table_rows = "".join(rows) or '<tr><td colspan="8">No qualifying stocks identified.</td></tr>'
     table = (
         "<table><thead><tr><th>Stock</th><th>Exchange</th><th>Reference</th>"
-        "<th>Predicted range</th><th>Confidence</th><th>Risk</th><th>Analysis</th></tr></thead>"
+        "<th>Predicted range</th><th>Upward probability</th><th>Holdout evidence</th>"
+        "<th>Risk</th><th>Analysis</th></tr></thead>"
         f"<tbody>{table_rows}</tbody></table>"
     )
     return (
         "<html><body style=\"font-family:Arial,sans-serif;color:#20362b\">"
-        "<h2>BharatTradeAI - Today's Predicted Growing Stocks</h2>"
+        "<h2>BharatTradeAI - Today's Qualifying Stock Signals</h2>"
         f"<p><strong>Trading date:</strong> {snapshot.trading_date.isoformat()}<br>"
         f"<strong>Generated:</strong> {snapshot.generated_at.isoformat()}<br>"
         f"<strong>Latest source data:</strong> {snapshot.data_timestamp.isoformat()}</p>"
@@ -322,7 +335,12 @@ def _delivery(db: Session, preference: TradingAlertPreference, snapshot: Trading
     return delivery
 
 
-def dispatch_email(db: Session, preference: TradingAlertPreference, snapshot: TradingPredictionSnapshot) -> dict[str, Any]:
+def dispatch_email(
+    db: Session,
+    preference: TradingAlertPreference,
+    snapshot: TradingPredictionSnapshot,
+    now: datetime | None = None,
+) -> dict[str, Any]:
     delivery = _delivery(db, preference, snapshot, "email")
     if delivery.status == "sent":
         return {"status": "already_sent", "delivery_id": delivery.id}
@@ -333,6 +351,21 @@ def dispatch_email(db: Session, preference: TradingAlertPreference, snapshot: Tr
         db.commit()
         return {"status": delivery.status, "delivery_id": delivery.id}
 
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    else:
+        current = current.astimezone(timezone.utc)
+    retry_at = delivery.next_retry_at
+    if retry_at is not None:
+        retry_at = retry_at.replace(tzinfo=timezone.utc) if retry_at.tzinfo is None else retry_at.astimezone(timezone.utc)
+    if delivery.status == "failed" and retry_at and current < retry_at:
+        return {
+            "status": "retry_scheduled",
+            "delivery_id": delivery.id,
+            "next_retry_at": retry_at.isoformat(),
+        }
+
     delivery.attempt_count += 1
     delivery.email_address = encrypt_contact(email)
     delivery.status = "sending"
@@ -340,13 +373,13 @@ def dispatch_email(db: Session, preference: TradingAlertPreference, snapshot: Tr
     try:
         send_email(snapshot, email)
         delivery.status = "sent"
-        delivery.sent_at = datetime.now(timezone.utc)
+        delivery.sent_at = current
         delivery.failure_reason = None
         delivery.next_retry_at = None
     except (smtplib.SMTPException, OSError, RuntimeError) as exc:
         delivery.status = "failed"
         delivery.failure_reason = str(exc)
-        delivery.next_retry_at = datetime.now(timezone.utc) + timedelta(minutes=15)
+        delivery.next_retry_at = current + timedelta(minutes=15)
         logger.warning("Email alert failed for user %s: %s", preference.user_id, exc)
     db.commit()
     db.refresh(delivery)
@@ -411,8 +444,11 @@ def preference_payload(preference: TradingAlertPreference) -> dict[str, Any]:
         "email_enabled": preference.email_enabled,
         "whatsapp_enabled": preference.whatsapp_enabled,
         "sms_enabled": False,
-        "notification_time": preference.notification_time,
-        "trading_days_only": preference.trading_days_only,
+        "notification_time": (
+            f"{settings.trading_alerts_schedule_hour:02d}:"
+            f"{settings.trading_alerts_schedule_minute:02d}"
+        ),
+        "trading_days_only": True,
         "consent_given": preference.consent_given,
         "active": preference.active,
         "sms_message": "Automated SMS delivery is currently unavailable under the free messaging policy.",

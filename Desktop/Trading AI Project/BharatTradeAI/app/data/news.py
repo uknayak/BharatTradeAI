@@ -98,13 +98,18 @@ def _fingerprint(article: NewsArticle) -> str:
 def deduplicate_news(articles: Iterable[NewsArticle | Mapping[str, Any]]) -> list[NewsArticle]:
     """Remove duplicate URLs and normalized headlines, preserving first-seen order."""
     result: list[NewsArticle] = []
-    seen: set[str] = set()
+    seen_urls: set[str] = set()
+    seen_titles: set[str] = set()
     for row in articles:
         article = _article(row)
-        fingerprint = _fingerprint(article)
-        if fingerprint not in seen:
-            seen.add(fingerprint)
-            result.append(article)
+        url = article.url.strip().casefold().rstrip("/")
+        title = _normalize_text(article.title)
+        if (url and url in seen_urls) or title in seen_titles:
+            continue
+        if url:
+            seen_urls.add(url)
+        seen_titles.add(title)
+        result.append(article)
     return result
 
 

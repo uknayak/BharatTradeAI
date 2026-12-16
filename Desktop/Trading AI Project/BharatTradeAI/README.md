@@ -41,14 +41,14 @@ Headline sentiment describes wording and coverage only; it is not a price foreca
 
 ## IPO market data
 
-The IPO Market section of the frontend uses Xflot's free public API; no API key or signup is required. The backend proxies and caches these endpoints for 60 seconds. Responses include Xflot provider, last-successful-fetch, provider update time (when supplied), cache age, and fresh/stale status; a cached response is explicitly marked stale when the upstream request fails. The directory prioritizes open and upcoming issues. GMP is marked unofficial and may be disputed:
+The IPO Market section of the frontend uses Xflot's free public API; no API key or signup is required. The backend proxies and caches these endpoints for 60 seconds. Responses include Xflot provider, last-successful-fetch, provider update time (when supplied), cache age, and fresh/stale status. Fresh/stale describes the backend cache and upstream fetch result; the provider's own update time is shown separately when available. A cached response is explicitly marked stale when the upstream request fails. The directory prioritizes open and upcoming issues. GMP is marked unofficial and may be disputed:
 
 - `GET /api/v1/market/ipos` — issue calendar with status, board, price band, dates, GMP, and subscription summary.
 - `GET /api/v1/market/ipos/{slug}` — issue details, GMP history, and category-wise subscription.
 - `GET /api/v1/market/deals` — disclosed bulk and block deals.
 - `GET /api/v1/market/scoreboard` — GMP-implied versus actual listing performance.
 
-The dashboard attributes the data to [Xflot](https://www.xflot.com/api-docs) and displays the provider's disclaimer. GMP is unofficial and may be disputed; it is not investment advice. Keep the provider attribution and disclaimer when reusing the data.
+The dashboard attributes the data to [Xflot](https://www.xflot.com/api-docs) and displays the provider's disclaimer. Its listing scoreboard is retrospective GMP-implied versus actual performance; the dashboard does not produce its own future IPO price forecast. GMP is unofficial and may be disputed; it is not investment advice. Keep the provider attribution and disclaimer when reusing the data.
 
 ## Stock live quotes
 
@@ -137,7 +137,7 @@ Troubleshooting: Yahoo Finance's public chart endpoint used for quotes and histo
 
 ### Trading Alerts System
 
-The **Trading Alerts System** is a separate dashboard for consent-based daily stock notifications. It reuses the existing validated AI-stock opportunity engine and requires a 60% upward probability strictly above the configured threshold. A prediction snapshot is stored with its trading date, generation time, source-data timestamp, model version, and payload; duplicate snapshots and delivery attempts are prevented by database constraints.
+The **Trading Alerts System** is a separate dashboard for consent-based daily stock notifications. It reuses the existing validated AI-stock opportunity engine and requires a calibrated upward probability strictly above 60%. Alerts identify this as an upward probability (not model accuracy) and include the chronological holdout sample count and Brier score when available. A prediction snapshot is stored with its trading date, generation time, source-data timestamp, model version, and payload; duplicate snapshots and delivery attempts are prevented by database constraints.
 
 Configure the following environment variables before enabling this module:
 
@@ -147,9 +147,9 @@ Configure the following environment variables before enabling this module:
 - `TRADING_ALERTS_HOLIDAYS`: optional comma-separated ISO dates such as `2026-01-26,2026-03-03`.
 - `TRADING_ALERTS_SCHEDULE_HOUR` and `TRADING_ALERTS_SCHEDULE_MINUTE`: default 08:30 IST.
 
-Email delivery uses standard Gmail SMTP only. WhatsApp uses `wa.me` with a prefilled message and requires the user to press Send; no unofficial WhatsApp automation is used. SMS is intentionally disabled because there is no dependable free automated SMS service. Contact details are encrypted with a key derived from `SECRET_KEY`, responses mask email/mobile values, and notification APIs require the admin key. A production deployment also requires the application's existing authentication integration; the alert API key is an administrative control, not a substitute for per-user authentication.
+Email delivery uses standard Gmail SMTP only. WhatsApp uses `wa.me` with a prefilled message and requires the user to press Send; no unofficial WhatsApp automation is used. SMS is intentionally disabled because there is no dependable free automated SMS service. Contact details are encrypted with a key derived from `SECRET_KEY`; authenticated preference responses mask saved email/mobile values, and saving those unchanged masked values preserves the original contacts. Notification APIs require the admin key. A production deployment also requires the application's existing authentication integration; the alert API key is an administrative control, not a substitute for per-user authentication.
 
-The scheduler checks weekdays and configured exchange holidays, creates one daily snapshot, dispatches only consented/active email subscribers, retries failed email delivery later, and records status/history. `POST /api/v1/trading-alerts/generate` creates or reuses today's snapshot, `POST /api/v1/trading-alerts/run` executes the daily workflow, `POST /api/v1/trading-alerts/email/test` sends a test email, and `GET /api/v1/trading-alerts/whatsapp` prepares the manual WhatsApp URL. The UI is available under **Trading Alerts System**. Stock messages include the required educational disclaimer and never present an ML probability as guaranteed profit.
+The scheduler uses one server-configured time for all recipients, checks weekdays and configured exchange holidays, creates one daily snapshot, and dispatches only consented/active email subscribers. Per-profile notification times are not supported; the dashboard shows the next server-wide execution. Failed email delivery records a 15-minute retry time and will not be retried before that time. The delivery dashboard shows all-time totals and the 100 most recent attempts. `POST /api/v1/trading-alerts/generate` creates or reuses today's snapshot, `POST /api/v1/trading-alerts/run` executes the daily workflow, `POST /api/v1/trading-alerts/email/test` sends a test email, and `GET /api/v1/trading-alerts/whatsapp` prepares the manual WhatsApp URL. The UI is available under **Trading Alerts System**. Stock messages include the required educational disclaimer and never present an ML probability as guaranteed profit.
 
 ## Iteration 11
 

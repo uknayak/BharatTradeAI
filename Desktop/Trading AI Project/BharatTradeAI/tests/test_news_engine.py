@@ -21,6 +21,30 @@ def test_news_collection_deduplicates_maps_company_and_enriches_article():
     assert result[1]["event"] == "REGULATORY"
 
 
+def test_news_collection_deduplicates_syndicated_headlines_across_publishers():
+    result = collect_news([
+        {
+            "title": "TCS reports record profit growth!",
+            "url": "https://first.example/tcs?utm_source=feed",
+            "source": "First publisher",
+        },
+        {
+            "title": "TCS reports record profit growth",
+            "url": "https://second.example/republication",
+            "source": "Second publisher",
+        },
+        {
+            "title": "TCS reports lower quarterly revenue",
+            "url": "https://second.example/tcs-results",
+            "source": "Second publisher",
+        },
+    ])
+
+    assert len(result) == 2
+    assert result[0]["source"] == "First publisher"
+    assert result[1]["source"] == "Second publisher"
+
+
 def test_news_helpers_and_agent_boundary():
     assert classify_sentiment("Company outlook is stable")["label"] == "NEUTRAL"
     assert classify_event("Board appoints a new CEO") == "MANAGEMENT"

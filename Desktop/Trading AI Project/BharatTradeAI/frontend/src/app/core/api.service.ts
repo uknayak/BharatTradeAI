@@ -655,6 +655,8 @@ export interface TradingAlertSnapshotStock {
   current_price: number;
   expected_price_range: { low: number; high: number } | null;
   upward_probability: number;
+  holdout_sample_count?: number | null;
+  holdout_brier_score?: number | null;
   risk_level: 'LOW' | 'MEDIUM' | 'HIGH';
   gemma_explanation?: { summary?: string };
 }
@@ -968,10 +970,10 @@ export class ApiService {
     return firstValueFrom(this.http.get<LiveStockQuotesResponse>('/api/v1/ai-stock-picks/quotes'));
   }
 
-  getStockHistory(symbol: string): Promise<StockHistoryResponse> {
+  getStockHistory(symbol: string, limit = 120): Promise<StockHistoryResponse> {
     return firstValueFrom(this.http.get<StockHistoryResponse>(
       `/api/v1/stocks/history/${encodeURIComponent(symbol)}`,
-      { params: { limit: 120 } }
+      { params: { limit } }
     ));
   }
 
@@ -1090,6 +1092,13 @@ export class ApiService {
   getTradingAlertsDashboard(apiKey: string): Promise<TradingAlertDashboard> {
     return firstValueFrom(this.http.get<TradingAlertDashboard>(
       '/api/v1/trading-alerts/dashboard',
+      this.tradingAlertsHeaders(apiKey)
+    ));
+  }
+
+  getTradingAlertPreferences(apiKey: string): Promise<{ admin_user_id: string; preferences: TradingAlertPreference[] }> {
+    return firstValueFrom(this.http.get<{ admin_user_id: string; preferences: TradingAlertPreference[] }>(
+      '/api/v1/trading-alerts/preferences',
       this.tradingAlertsHeaders(apiKey)
     ));
   }

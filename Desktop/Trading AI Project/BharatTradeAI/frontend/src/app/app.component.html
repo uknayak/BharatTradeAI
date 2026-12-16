@@ -162,9 +162,10 @@
             <div class="notice notice-error" role="alert">{{ newsError() }} <button type="button" class="retry-button" (click)="searchNews()">Retry</button></div>
           }
 
-          @if (newsLoading()) {
+          @if (newsLoading() && !newsResponse()) {
             <div class="panel news-loading">Searching recent business coverage…</div>
           } @else if (newsResponse(); as news) {
+            @if (newsLoading()) { <div class="notice notice-warning" role="status">Refreshing coverage. The previous results remain visible until the new search completes.</div> }
             @if (news.cache_status === 'stale') { <div class="notice notice-warning" role="status">{{ news.cache_warning }}</div> }
             <div class="market-freshness-line">
               <span>{{ news.source }} · {{ news.cache_status ?? 'fresh' }} cache</span>
@@ -173,13 +174,19 @@
               @if (news.cache_age_seconds !== undefined) { <span>Cache age {{ news.cache_age_seconds }} sec</span> }
             </div>
             <section class="news-summary panel">
-              <div class="summary-lead"><div><p class="eyebrow">HEADLINE SENTIMENT · {{ news.count }} ARTICLES</p><h2>{{ news.headline_bias }} <span>coverage</span></h2></div><span class="summary-query">{{ news.query }}</span></div>
+              <div class="summary-lead"><div><p class="eyebrow">HEADLINE TONE · {{ news.count }} DISTINCT HEADLINES</p><h2>{{ news.headline_bias }} <span>coverage</span></h2></div><span class="summary-query">{{ news.query }}</span></div>
               <div class="sentiment-counts">
                 <div class="sentiment-count positive-count"><span>Positive</span><strong>{{ news.sentiment_counts.positive }}</strong></div>
                 <div class="sentiment-count negative-count"><span>Negative</span><strong>{{ news.sentiment_counts.negative }}</strong></div>
                 <div class="sentiment-count neutral-count"><span>Neutral</span><strong>{{ news.sentiment_counts.neutral }}</strong></div>
               </div>
-              <p class="sentiment-disclaimer">{{ news.notice }} This headline-level signal is not FinBERT; FinBERT sentiment is shown separately in AI Stock Picks when available. Individual publisher headlines may be incomplete or conflicting.</p>
+              <div class="sentiment-counts" aria-label="News coverage evidence">
+                <div class="sentiment-count neutral-count"><span>Publishers</span><strong>{{ newsEvidenceStats.publisherCount }}</strong></div>
+                <div class="sentiment-count neutral-count"><span>Provider labels</span><strong>{{ newsEvidenceStats.providerLabelCount }}</strong></div>
+                <div class="sentiment-count neutral-count"><span>Provider tone</span><strong>{{ newsEvidenceStats.providerToneCount }}</strong></div>
+                <div class="sentiment-count neutral-count"><span>Keyword estimates</span><strong>{{ newsEvidenceStats.keywordEstimateCount }}</strong></div>
+              </div>
+              <p class="sentiment-disclaimer">{{ news.notice }} Counts describe headline tone, not stock-price direction or probability. Publisher coverage can include similar syndicated reporting; provider labels, tone estimates, and keyword heuristics have different limitations.</p>
             </section>
 
             <section class="news-results">
@@ -210,7 +217,7 @@
                     <article class="article-row">
                       <div class="article-main">
                         <div class="article-meta"><span>{{ article.source || 'News source' }}</span><span class="meta-divider">·</span><span>Published {{ article.published_at ? (article.published_at | date:'dd MMM, HH:mm':'Asia/Kolkata') + ' IST' : 'time unavailable' }}</span><span class="meta-divider">·</span><span>Retrieved {{ article.retrieved_at ? (article.retrieved_at | date:'dd MMM, HH:mm':'Asia/Kolkata') + ' IST' : 'time unavailable' }}</span></div>
-                        <a class="article-title" [href]="article.url" target="_blank" rel="noopener noreferrer">{{ article.title }} <span>↗</span></a>
+                        @if (article.url) { <a class="article-title" [href]="article.url" target="_blank" rel="noopener noreferrer">{{ article.title }} <span>↗</span></a> } @else { <strong class="article-title">{{ article.title }}</strong> }
                         @if (newsWhyItMatters(article); as why) { <p class="news-why-matters"><strong>Why it matters</strong> · {{ why }}</p> }
                         <div class="article-tags">
                           <span class="sentiment-tag" [class.positive-tag]="article.sentiment.label === 'POSITIVE'" [class.negative-tag]="article.sentiment.label === 'NEGATIVE'">{{ article.sentiment.label }} {{ article.sentiment_source === 'provider' ? 'PROVIDER HEADLINE' : (article.sentiment_source === 'provider_tone' ? 'PROVIDER TONE' : 'KEYWORD HEURISTIC') }}</span>
@@ -258,7 +265,7 @@
             <div class="market-freshness-line">
               <span>Yahoo Finance snapshot</span>
               <span>Last successful refresh {{ (market.lastSuccessfulRefresh ?? market.refreshedAt) | date:'dd MMM, HH:mm:ss':'Asia/Kolkata' }} IST</span>
-              <span>Market {{ isIndianMarketOpen ? 'open' : 'closed' }} · exchange hours 09:15–15:30 IST, weekdays</span>
+              <span>Weekday trading-hours window {{ isWithinIndianTradingHours ? 'active' : 'inactive' }} · 09:15–15:30 IST; exchange holidays are not checked</span>
               <span [class.freshness-warning]="market.cacheStatus === 'stale'">{{ market.cacheStatus ?? 'fresh' }} cache</span>
             </div>
             @if (market.warnings.length) {
@@ -335,20 +342,30 @@
             </section>
             <section class="panel stock-chart-panel">
               <div class="stock-list-heading"><div><p class="eyebrow">{{ selectedStockQuote?.symbol ?? 'SELECT A SYMBOL' }} · HISTORICAL PRICE</p><h2>{{ selectedStockQuote?.name ?? 'Price chart' }}</h2></div>
-                <div class="resource-tabs compact-tabs" role="tablist" aria-label="Chart timeframe">
-                  <button type="button" role="tab" [attr.aria-selected]="stockChartView() === 'intraday'" [class.selected]="stockChartView() === 'intraday'" (click)="setStockChartView('intraday')">Intraday · 5m</button>
-                  <button type="button" role="tab" [attr.aria-selected]="stockChartView() === 'daily'" [class.selected]="stockChartView() === 'daily'" (click)="setStockChartView('daily')">Daily · 5y</button>
+                <div class="stock-chart-actions">
+                  <div class="resource-tabs compact-tabs" role="tablist" aria-label="Chart timeframe">
+                    <button type="button" role="tab" [attr.aria-selected]="stockChartView() === 'intraday'" [class.selected]="stockChartView() === 'intraday'" (click)="setStockChartView('intraday')">Intraday · 5m</button>
+                    <button type="button" role="tab" [attr.aria-selected]="stockChartView() === 'daily'" [class.selected]="stockChartView() === 'daily'" (click)="setStockChartView('daily')">Daily · max 500 sessions</button>
+                  </div>
+                  <button type="button" class="secondary-button" [disabled]="!selectedStockQuote" (click)="openStockAnalystForSelectedStock()">Analyze in Stock Analyst →</button>
                 </div>
               </div>
-              <p class="stock-chart-caption">{{ stockChartView() === 'intraday' ? 'Yahoo Finance intraday OHLCV bars · 5-minute interval · 5-day window' : 'Stored daily OHLCV history · completed candles only' }} · freshness {{ stockChartFreshness }} · Last bar {{ stockChartLastTime ? (stockChartLastTime | date:'dd MMM, HH:mm':'Asia/Kolkata') + ' IST' : 'unavailable' }}</p>
+              <p class="stock-chart-caption">{{ stockChartView() === 'intraday' ? 'Yahoo Finance intraday OHLCV bars · 5-minute interval · 5-day window' : 'Stored daily OHLCV bars · latest 500 sessions maximum' }} · freshness {{ stockChartFreshness }} · Last bar {{ stockChartLastTime ? (stockChartLastTime | date:'dd MMM, HH:mm':'Asia/Kolkata') + ' IST' : 'unavailable' }}</p>
               @if (stockChartError()) { <div class="notice notice-warning" role="status">{{ stockChartError() }}</div> }
               @if (stockChartLoading() && !stockChartCandles.length) { <div class="empty-state">Loading chart data…</div> }
               @else if (stockChartCandles.length > 1) {
                 <svg class="stock-price-chart" viewBox="0 0 800 200" role="img" [attr.aria-label]="selectedStockQuote?.symbol + ' close price chart'">
                   <line x1="8" y1="100" x2="792" y2="100"></line>
-                  <polyline [attr.points]="stockChartPolyline"></polyline>
+                  <polyline [attr.points]="stockChartPolyline" [style.stroke]="(stockChartRangeStats?.changePct ?? 0) < 0 ? '#ad5144' : '#3a8060'"></polyline>
                 </svg>
-                <div class="stock-chart-range"><span>{{ stockChartCandles[0].timestamp | date:'dd MMM, HH:mm':'Asia/Kolkata' }}</span><strong>Close: {{ stockChartCandles[stockChartCandles.length - 1].close | currency:'INR':'symbol':'1.2-2' }}</strong><span>{{ stockChartCandles[stockChartCandles.length - 1].timestamp | date:'dd MMM, HH:mm':'Asia/Kolkata' }}</span></div>
+                @if (stockChartRangeStats; as stats) {
+                  <div class="stock-chart-range">
+                    <span>From {{ stockChartCandles[0].timestamp | date:'dd MMM, HH:mm':'Asia/Kolkata' }}</span>
+                    <span>Closing low {{ stats.low | currency:'INR':'symbol':'1.2-2' }} · high {{ stats.high | currency:'INR':'symbol':'1.2-2' }}</span>
+                    <strong [class.stock-up]="(stats.changePct ?? 0) >= 0" [class.stock-down]="(stats.changePct ?? 0) < 0">Window move {{ stats.changePct === null ? '—' : (stats.changePct > 0 ? '+' : '') + (stats.changePct | number:'1.2-2') + '%' }} · close {{ stockChartCandles[stockChartCandles.length - 1].close | currency:'INR':'symbol':'1.2-2' }}</strong>
+                    <span>To {{ stockChartCandles[stockChartCandles.length - 1].timestamp | date:'dd MMM, HH:mm':'Asia/Kolkata' }}</span>
+                  </div>
+                }
               } @else { <div class="empty-state">No chart bars were returned for this symbol and timeframe.</div> }
             </section>
             <footer class="stock-attribution">
@@ -396,7 +413,7 @@
                 }
               </label>
               <label>Exchange
-                <select [value]="stockAnalystExchange()" [disabled]="stockAnalystLoading() || stockAnalystTraining()" (change)="stockAnalystExchange.set($any($event.target).value)">
+                <select [value]="stockAnalystExchange()" [disabled]="stockAnalystLoading() || stockAnalystTraining()" (change)="setStockAnalystExchange($any($event.target).value)">
                   <option value="NSE">NSE</option><option value="BSE">BSE</option>
                 </select>
               </label>
@@ -574,6 +591,7 @@
 
               <section class="analyst-report-section panel">
                 <div class="analyst-section-heading"><div><p class="eyebrow">05 · STATISTICAL FORECAST</p><h2>AI prediction</h2></div><span>{{ analysis.prediction.status.replaceAll('_', ' ') | titlecase }}</span></div>
+                <p class="analyst-source-note">Direction probability is for the next regular-session close. It is separate from the selected strategy signal and is not a guarantee.</p>
                 @if (analysis.prediction.bullish_probability !== null) {
                   <div class="analyst-probability-grid">
                     <div><small>Chance of an up move</small><strong>{{ analysis.prediction.bullish_probability * 100 | number:'1.1-1' }}%</strong></div>
@@ -699,6 +717,19 @@
                 <div><span>Last screened</span><strong>{{ screening.generated_at | date:'HH:mm:ss':'Asia/Kolkata' }} IST</strong><small>{{ screening.generated_at | date:'dd MMM y':'Asia/Kolkata' }}</small></div>
               </div>
               <p class="ai-screening-note"><span aria-hidden="true">i</span> Daily-bar model inputs are separate from intraday quotes. Probabilities are estimates, not guarantees.</p>
+              @if (screening.opportunities.length && screening.excluded_count) {
+                <details class="ai-screening-exclusions">
+                  <summary>Why {{ screening.excluded_count }} other stocks did not qualify</summary>
+                  <p>Counts show each stock’s first failed screening check.</p>
+                  @if (aiOpportunityExclusionSummary(); as reasons) {
+                    <ul>
+                      @for (reason of reasons; track reason.label) {
+                        <li><strong>{{ reason.count }}</strong><span>{{ reason.label }}</span></li>
+                      }
+                    </ul>
+                  }
+                </details>
+              }
               @if (screening.opportunities.length) {
                 <div class="ai-opportunity-list">
                   @for (opportunity of screening.opportunities; track opportunity.symbol) {
@@ -728,6 +759,9 @@
                         <span class="ai-opportunity-badge"><small>Evidence</small><strong>{{ opportunity.recommendation?.label ?? 'NOT RATED' }}</strong></span>
                         <span class="ai-opportunity-badge"><small>Risk</small><strong>{{ opportunity.risk_classification.level }}</strong></span>
                         <span class="ai-opportunity-badge"><small>FinBERT news</small><strong>{{ opportunity.news_sentiment.label }} · {{ opportunity.news_sentiment.analyzed_article_count }}/{{ opportunity.news_sentiment.article_count }}</strong></span>
+                        @if (opportunity.historical_test_metrics; as holdout) {
+                          <span class="ai-opportunity-badge"><small>Chronological holdout</small><strong>{{ holdout.sample_count }} cases · Brier {{ holdout.brier_score === null ? '—' : (holdout.brier_score | number:'1.3-3') }}</strong></span>
+                        }
                         <span class="ai-opportunity-validation"><span aria-hidden="true">✓</span> Chronological out-of-sample evaluated · calibrated</span>
                       </div>
                       <div class="ai-opportunity-detail-grid">
@@ -1082,20 +1116,25 @@
 
           @if (tradingAlertsError()) { <div class="notice notice-error" role="alert">{{ tradingAlertsError() }}</div> }
           @if (tradingAlertsNotice()) { <div class="notice notice-warning" role="status">{{ tradingAlertsNotice() }}</div> }
+          @if (tradingAlertsWhatsApp(); as whatsapp) {
+            <section class="alerts-whatsapp-link panel" aria-label="WhatsApp message">
+              <div><strong>Review before sending</strong><span>WhatsApp will not send this message automatically.</span></div>
+              <a class="secondary-button" [href]="whatsapp.url" target="_blank" rel="noopener noreferrer">Open WhatsApp ↗</a>
+            </section>
+          }
 
           @if (tradingAlertsPreference(); as preferences) {
             <section class="panel alerts-settings-panel">
-              <div class="alerts-section-heading"><div><p class="eyebrow">NOTIFICATION SETTINGS</p><h2>Contact and consent</h2></div><span>Stored securely in the application database</span></div>
+              <div class="alerts-section-heading"><div><p class="eyebrow">NOTIFICATION SETTINGS</p><h2>Contact and consent</h2></div><span>Saved contacts are masked; replace them only to change the destination.</span></div>
               <div class="alerts-form-grid">
                 <label>Email address<input type="email" maxlength="320" [value]="preferences.email ?? ''" (input)="updateTradingAlertPreference('email', $any($event.target).value || '')" placeholder="name@example.com"></label>
                 <label>WhatsApp / SMS number<input type="tel" maxlength="20" [value]="preferences.mobile_number ?? ''" (input)="updateTradingAlertPreference('mobile_number', $any($event.target).value || '')" placeholder="+919738572033"></label>
-                <label>Notification time<input type="time" [value]="preferences.notification_time" (change)="updateTradingAlertPreference('notification_time', $any($event.target).value)"></label>
                 <label class="alerts-checkbox"><input type="checkbox" [checked]="preferences.email_enabled" (change)="updateTradingAlertPreference('email_enabled', $any($event.target).checked)">Enable email notifications</label>
                 <label class="alerts-checkbox"><input type="checkbox" [checked]="preferences.whatsapp_enabled" (change)="updateTradingAlertPreference('whatsapp_enabled', $any($event.target).checked)">Enable WhatsApp preparation</label>
-                <label class="alerts-checkbox"><input type="checkbox" [checked]="preferences.trading_days_only" (change)="updateTradingAlertPreference('trading_days_only', $any($event.target).checked)">Trading days only</label>
                 <label class="alerts-checkbox alerts-consent"><input type="checkbox" [checked]="preferences.consent_given" (change)="updateTradingAlertPreference('consent_given', $any($event.target).checked)">I explicitly consent to receiving stock-analysis notifications.</label>
                 <label class="alerts-checkbox"><input type="checkbox" [checked]="preferences.active" (change)="updateTradingAlertPreference('active', $any($event.target).checked)">Notifications active / subscribed</label>
               </div>
+              <div class="alerts-sms-note"><strong>Schedule</strong><span>Server-configured for exchange trading days. The next execution time appears in Scheduler status.</span></div>
               <div class="alerts-sms-note"><strong>SMS</strong><span>{{ preferences.sms_message }}</span></div>
               <button type="button" class="primary-button" [disabled]="tradingAlertsLoading()" (click)="saveTradingAlertsPreferences()">Save preferences</button>
             </section>
@@ -1123,18 +1162,19 @@
                 <button type="button" class="secondary-button" [disabled]="tradingAlertsLoading()" (click)="testTradingAlertEmail()">Send test email</button>
                 <button type="button" class="primary-button" [disabled]="tradingAlertsLoading()" (click)="prepareTradingAlertWhatsApp()">Prepare WhatsApp</button>
               </div>
-              <p class="alerts-disclaimer">The scheduler runs at 08:30 IST on configured NSE/BSE trading days and prepares email delivery before 08:45. No outdated prediction is sent as today's result.</p>
+              <p class="alerts-disclaimer">The scheduler runs at the server-configured time on configured NSE/BSE trading days. No outdated prediction is sent as today’s result.</p>
             </section>
 
             <section class="panel alerts-predictions-panel">
-              <div class="alerts-section-heading"><div><p class="eyebrow">TODAY’S QUALIFYING STOCKS</p><h2>Predicted growing stocks</h2></div><span>Validated probability above 60%</span></div>
+              <div class="alerts-section-heading"><div><p class="eyebrow">TODAY’S QUALIFYING STOCKS</p><h2>Stocks passing the alert screen</h2></div><span>Calibrated upward probability strictly above 60%</span></div>
               @if (dashboard.latest_snapshot; as snapshot) {
                 <div class="market-freshness-line"><span>{{ snapshot.trading_date }} · generated {{ snapshot.generated_at | date:'HH:mm:ss':'Asia/Kolkata' }} IST</span><span>Latest source data {{ snapshot.data_timestamp | date:'dd MMM, HH:mm':'Asia/Kolkata' }} IST</span></div>
-                <div class="table-scroll"><table><thead><tr><th>Stock</th><th>Reference</th><th>Predicted range</th><th>Confidence</th><th>Risk</th><th>AI summary</th></tr></thead><tbody>
+                <div class="table-scroll"><table><thead><tr><th>Stock</th><th>Reference</th><th>Predicted range</th><th>Upward probability</th><th>Holdout evidence</th><th>Risk</th><th>AI summary</th></tr></thead><tbody>
                   @for (stock of snapshot.stocks; track stock.symbol) {
-                    <tr><td><strong>{{ stock.symbol }}</strong><small>{{ stock.company_name }} · {{ stock.exchange }}</small></td><td>{{ stock.current_price | currency:'INR':'symbol':'1.2-2' }}</td><td>{{ stock.expected_price_range ? (stock.expected_price_range.low | currency:'INR':'symbol':'1.2-2') + ' – ' + (stock.expected_price_range.high | currency:'INR':'symbol':'1.2-2') : 'Unavailable' }}</td><td>{{ stock.upward_probability * 100 | number:'1.1-1' }}%</td><td>{{ stock.risk_level }}</td><td>{{ stock.gemma_explanation?.summary ?? 'Structured prediction data only.' }}</td></tr>
-                  } @empty { <tr><td colspan="6">No qualifying stocks were identified above the 60% validated threshold.</td></tr> }
+                    <tr><td><strong>{{ stock.symbol }}</strong><small>{{ stock.company_name }} · {{ stock.exchange }}</small></td><td>{{ stock.current_price | currency:'INR':'symbol':'1.2-2' }}</td><td>{{ stock.expected_price_range ? (stock.expected_price_range.low | currency:'INR':'symbol':'1.2-2') + ' – ' + (stock.expected_price_range.high | currency:'INR':'symbol':'1.2-2') : 'Unavailable' }}</td><td>{{ stock.upward_probability * 100 | number:'1.1-1' }}%</td><td>{{ stock.holdout_sample_count ?? '—' }} cases · Brier {{ stock.holdout_brier_score === null || stock.holdout_brier_score === undefined ? '—' : (stock.holdout_brier_score | number:'1.3-3') }}</td><td>{{ stock.risk_level }}</td><td>{{ stock.gemma_explanation?.summary ?? 'Structured prediction data only.' }}</td></tr>
+                  } @empty { <tr><td colspan="7">No qualifying stocks were identified above the 60% validated threshold.</td></tr> }
                 </tbody></table></div>
+                <p class="alerts-disclaimer">Upward probability is not model accuracy. The chronological holdout Brier score summarizes probability calibration; lower is better.</p>
               } @else { <div class="empty-state">Generate a prediction snapshot to see today's qualifying stocks.</div> }
             </section>
 
@@ -1162,9 +1202,10 @@
 
           @if (ipoList(); as listingData) {
             <div class="market-freshness-line">
-              <span>{{ listingData.dataFreshness?.provider ?? 'Xflot' }} · {{ listingData.dataFreshness?.status ?? 'freshness unavailable' }}</span>
+              <span>{{ listingData.dataFreshness?.provider ?? 'Xflot' }} cache · {{ listingData.dataFreshness?.status ?? 'freshness unavailable' }}</span>
               <span>Last successful refresh {{ listingData.dataFreshness?.lastSuccessfulFetch ? (listingData.dataFreshness?.lastSuccessfulFetch | date:'dd MMM y, HH:mm:ss':'Asia/Kolkata') + ' IST' : 'time unavailable' }}</span>
               @if (listingData.dataFreshness?.providerUpdatedAt) { <span>Provider updated {{ listingData.dataFreshness?.providerUpdatedAt | date:'dd MMM y, HH:mm':'Asia/Kolkata' }} IST</span> }
+              @else { <span>Provider update time unavailable</span> }
               @if (listingData.dataFreshness?.warning) { <span class="freshness-warning">{{ listingData.dataFreshness?.warning }}</span> }
             </div>
             <section class="ipo-status-grid" aria-label="IPO status counts">
@@ -1233,7 +1274,7 @@
                     <div><span>Last updated</span><strong>{{ formatMarketDate(ipo.updatedAt, true) }}</strong></div>
                   </div>
                   @if (ipoDetailResponse()?.dataFreshness; as freshness) {
-                    <p class="ipo-freshness-note">{{ freshness.provider }} detail data · {{ freshness.status }} · fetched {{ formatMarketDate(freshness.lastSuccessfulFetch, true) }} IST</p>
+                    <p class="ipo-freshness-note">{{ freshness.provider }} detail cache · {{ freshness.status }} · fetched {{ formatMarketDate(freshness.lastSuccessfulFetch, true) }} IST</p>
                   }
 
                   <div class="ipo-market-signals">

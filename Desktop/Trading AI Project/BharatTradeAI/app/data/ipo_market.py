@@ -12,6 +12,24 @@ CACHE_TTL_SECONDS = 60
 REQUEST_TIMEOUT_SECONDS = 10
 _cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _cache_lock = threading.Lock()
+_endpoint_locks: dict[str, threading.Lock] = {}
+
+
+def _fresh_cached_response(
+    cached: tuple[float, dict[str, Any]],
+    now: float,
+) -> dict[str, Any]:
+    return {
+        **cached[1],
+        "dataFreshness": {
+            "status": "fresh",
+            "provider": "Xflot",
+            "lastSuccessfulFetch": cached[1]["dataFreshness"]["lastSuccessfulFetch"],
+            "cacheAgeSeconds": max(0, int(now - cached[0])),
+            "providerUpdatedAt": cached[1]["dataFreshness"].get("providerUpdatedAt"),
+            "warning": None,
+        },
+    }
 
 
 def fetch_market_data(endpoint: str) -> dict[str, Any]:
@@ -20,18 +38,15 @@ def fetch_market_data(endpoint: str) -> dict[str, Any]:
     with _cache_lock:
         cached = _cache.get(endpoint)
         if cached is not None and now - cached[0] < CACHE_TTL_SECONDS:
-            return {
-                **cached[1],
-                "dataFreshness": {
-                    "status": "fresh",
-                    "provider": "Xflot",
-                    "lastSuccessfulFetch": cached[1]["dataFreshness"]["lastSuccessfulFetch"],
-                    "cacheAgeSeconds": max(0, int(now - cached[0])),
-                    "providerUpdatedAt": cached[1]["dataFreshness"].get("providerUpdatedAt"),
-                    "warning": None,
-                },
-            }
+            return _fresh_cached_response(cached, now)
+        endpoint_lock = _endpoint_locks.setdefault(endpoint, threading.Lock())
 
+    with endpoint_lock:
+        now = time.monotonic()
+        with _cache_lock:
+            cached = _cache.get(endpoint)
+            if cached is not None and now - cached[0] < CACHE_TTL_SECONDS:
+                return _fresh_cached_response(cached, now)
         try:
             response = requests.get(
                 f"{X_FLOT_API_BASE}/{endpoint}",
@@ -68,5 +83,6 @@ def fetch_market_data(endpoint: str) -> dict[str, Any]:
             "warning": None,
         }
         data["dataFreshness"] = freshness
-        _cache[endpoint] = (time.monotonic(), data)
+        with _cache_lock:
+            _cache[endpoint] = (time.monotonic(), data)
         return data

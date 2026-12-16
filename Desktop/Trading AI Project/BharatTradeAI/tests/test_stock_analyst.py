@@ -9,7 +9,7 @@ from app.services.ai_picks import stock_analyst
 
 
 def _daily_chart_result():
-    start = datetime(2025, 1, 1, 9, 15, tzinfo=timezone.utc)
+    start = datetime.now(timezone.utc).replace(hour=9, minute=15, second=0, microsecond=0) - timedelta(days=240)
     timestamps = [int((start + timedelta(days=index)).timestamp()) for index in range(240)]
     closes = [100 + index * 0.2 for index in range(240)]
     return {
@@ -206,9 +206,11 @@ def test_fundamental_statements_enable_equity_and_long_term_assessments():
     assert fundamentals["financial_health"]["score"] == 100
     assert abs(fundamentals["metrics"]["growth"]["revenue"] - 20) < 0.001
     assert equity["recommendation"] == "BUY"
+    assert "Combined screen" in equity["reason"]
     assert equity["market_forecast"]["expected_price_range"]["high"] == 115
     assert equity_without_forecast["recommendation"] == "BUY"
     assert equity_without_forecast["suitability"] == "fundamental_screen_only_forecast_unavailable"
+    assert "fundamental screen only" in equity_without_forecast["reason"]
     assert long_term["recommendation"] == "BUY"
     assert long_term["market_forecast"]["status"] == "not_modelled"
 
@@ -227,6 +229,30 @@ def test_fundamental_statements_enable_equity_and_long_term_assessments():
     )
     assert limited_fundamentals["financial_health"]["status"] == "ready"
     assert limited_fundamentals["metrics"]["roce"] is None
+
+
+def test_intraday_and_swing_signals_are_not_rated_with_stale_daily_history():
+    technical = {
+        "indicators": {
+            "atr_14": 2,
+            "intraday_atr_14": 1,
+            "intraday_vwap": 99,
+            "support_20": 95,
+        },
+        "signals": [{"id": "trend", "label": "Bullish trend", "polarity": "bullish"}],
+        "status": "ready",
+    }
+
+    swing = stock_analyst._strategy_assessment(
+        "swing", 100, technical, {}, None, daily_history_freshness="stale"
+    )
+    intraday = stock_analyst._strategy_assessment(
+        "intraday", 100, technical, {}, None, daily_history_freshness="stale"
+    )
+
+    assert swing["recommendation"] == "NOT RATED"
+    assert intraday["recommendation"] == "NOT RATED"
+    assert swing["suitability"] == "stale_market_data"
 
 
 def test_search_returns_active_bse_equities_from_the_instrument_store(monkeypatch):

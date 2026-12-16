@@ -866,6 +866,7 @@ def _strategy_assessment(
     technical: dict[str, Any],
     fundamental: dict[str, Any],
     prediction: dict[str, Any] | None,
+    daily_history_freshness: str = "available",
 ) -> dict[str, Any]:
     indicators = technical["indicators"]
     signals = technical["signals"]
@@ -894,10 +895,7 @@ def _strategy_assessment(
         health = financial_health
         recommendation = health["recommendation"]
         suitability = "fundamental_screen_available"
-        reason = (
-            f"{health['rationale']} "
-            "The 30-session forecast is shown separately as market context, not as the fundamental rating."
-        )
+        reason = health["rationale"]
         market_forecast = {
             "status": forecast.get("status", "unavailable"),
             "horizon": "30 trading sessions",
@@ -921,6 +919,7 @@ def _strategy_assessment(
             )
         else:
             suitability = "fundamental_screen_only_forecast_unavailable"
+            reason += " The 30-session forecast is unavailable or unvalidated; this recommendation reflects the fundamental screen only."
     elif strategy == "long_term":
         health = financial_health
         recommendation = health["recommendation"]
@@ -934,6 +933,10 @@ def _strategy_assessment(
             "horizon": "multi-year",
             "message": "The available validated price model does not forecast a multi-year investment horizon.",
         }
+    elif strategy in ("intraday", "swing") and daily_history_freshness == "stale":
+        recommendation = "NOT RATED"
+        reason = "Daily market history is more than four days old. Refresh the history before relying on this technical setup."
+        suitability = "stale_market_data"
     elif (
         strategy == "swing"
         and prediction
@@ -1256,8 +1259,21 @@ def analyze_stock(
                 or "No validated model output is available; no probability is shown."
             ),
         }
+    freshness_checked_at = datetime.now(timezone.utc)
+    daily_history_freshness = (
+        "stale"
+        if daily_bars and freshness_checked_at - daily_bars[-1]["candle_time"].astimezone(timezone.utc) > timedelta(days=4)
+        else "available" if daily_bars else "unavailable"
+    )
     strategy_assessments = [
-        _strategy_assessment(item, price, technical, fundamentals, prediction)
+        _strategy_assessment(
+            item,
+            price,
+            technical,
+            fundamentals,
+            prediction,
+            daily_history_freshness=daily_history_freshness,
+        )
         for item in STRATEGIES
     ]
     strategy_result = next(item for item in strategy_assessments if item["strategy"] == strategy)
@@ -1332,11 +1348,7 @@ def analyze_stock(
             "price_timestamp": price_timestamp,
             "quote_timestamp_status": quote.get("timestampStatus") if quote else "unavailable",
             "warning": quote_warning or daily_error,
-            "historical_data_freshness": (
-                "stale"
-                if daily_bars and datetime.now(timezone.utc) - daily_bars[-1]["candle_time"].astimezone(timezone.utc) > timedelta(days=4)
-                else "available" if daily_bars else "unavailable"
-            ),
+            "historical_data_freshness": daily_history_freshness,
         },
         "technical_analysis": technical,
         "historical_data": {

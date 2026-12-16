@@ -63,7 +63,10 @@ def get_preferences(
     _: None = Depends(require_admin_api_key),
 ) -> dict[str, Any]:
     preferences = db.query(TradingAlertPreference).order_by(TradingAlertPreference.user_id).all()
-    return {"preferences": [preference_payload(item) for item in preferences]}
+    return {
+        "admin_user_id": settings.trading_alerts_admin_user_id,
+        "preferences": [preference_payload(item) for item in preferences],
+    }
 
 
 @router.put("/preferences")
@@ -72,8 +75,26 @@ def save_preferences(
     db: Session = Depends(get_db),
     _: None = Depends(require_admin_api_key),
 ) -> dict[str, Any]:
+    preference = db.query(TradingAlertPreference).filter_by(
+        user_id=settings.trading_alerts_admin_user_id
+    ).one_or_none()
+    existing_email = decrypt_contact(preference.email) if preference else None
+    existing_mobile = decrypt_contact(preference.mobile_number) if preference else None
+    email_unchanged = (
+        preference is not None
+        and "email" in request.model_fields_set
+        and request.email == mask_email(existing_email)
+    )
+    mobile_unchanged = (
+        preference is not None
+        and "mobile_number" in request.model_fields_set
+        and request.mobile_number == mask_mobile(existing_mobile)
+    )
     try:
-        validate_contact(request.email, request.mobile_number)
+        validate_contact(
+            None if email_unchanged else request.email,
+            None if mobile_unchanged else request.mobile_number,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if request.sms_enabled:
@@ -81,24 +102,23 @@ def save_preferences(
             status_code=422,
             detail="Automated SMS delivery is currently unavailable under the free messaging policy.",
         )
-    if request.email_enabled and not request.email:
+    effective_email = existing_email if email_unchanged else request.email
+    effective_mobile = existing_mobile if mobile_unchanged else request.mobile_number
+    if request.email_enabled and not effective_email:
         raise HTTPException(status_code=422, detail="An email address is required when email is enabled.")
-    if request.whatsapp_enabled and not request.mobile_number:
+    if request.whatsapp_enabled and not effective_mobile:
         raise HTTPException(status_code=422, detail="A mobile number is required when WhatsApp is enabled.")
     if (request.email_enabled or request.whatsapp_enabled) and not request.consent_given:
         raise HTTPException(status_code=422, detail="Explicit notification consent is required.")
 
-    preference = db.query(TradingAlertPreference).filter_by(
-        user_id=settings.trading_alerts_admin_user_id
-    ).one_or_none()
     if preference is None:
         preference = TradingAlertPreference(user_id=settings.trading_alerts_admin_user_id)
         db.add(preference)
-    for field in request.model_fields_set:
+    for field in request.model_fields_set - {"email", "mobile_number"}:
         setattr(preference, field, getattr(request, field))
-    if "email" in request.model_fields_set:
+    if "email" in request.model_fields_set and not email_unchanged:
         preference.email = encrypt_contact(request.email)
-    if "mobile_number" in request.model_fields_set:
+    if "mobile_number" in request.model_fields_set and not mobile_unchanged:
         preference.mobile_number = encrypt_contact(request.mobile_number)
     preference.sms_enabled = False
     db.commit()
@@ -115,6 +135,18 @@ def dashboard(
     deliveries = db.query(TradingNotificationDelivery).order_by(
         TradingNotificationDelivery.created_at.desc()
     ).limit(100).all()
+    email_sent = db.query(TradingNotificationDelivery.id).filter_by(
+        channel="email",
+        status="sent",
+    ).count()
+    email_failed = db.query(TradingNotificationDelivery.id).filter_by(
+        channel="email",
+        status="failed",
+    ).count()
+    whatsapp_prepared = db.query(TradingNotificationDelivery.id).filter_by(
+        channel="whatsapp",
+        status="prepared",
+    ).count()
     latest_run = db.query(TradingSchedulerRun).order_by(TradingSchedulerRun.started_at.desc()).first()
     snapshot = db.query(TradingPredictionSnapshot).order_by(
         TradingPredictionSnapshot.trading_date.desc()
@@ -123,9 +155,9 @@ def dashboard(
         "totals": {
             "registered_users": len(preferences),
             "active_users": sum(1 for item in preferences if item.active and item.consent_given),
-            "email_sent": sum(1 for item in deliveries if item.channel == "email" and item.status == "sent"),
-            "email_failed": sum(1 for item in deliveries if item.channel == "email" and item.status == "failed"),
-            "whatsapp_prepared": sum(1 for item in deliveries if item.channel == "whatsapp"),
+            "email_sent": email_sent,
+            "email_failed": email_failed,
+            "whatsapp_prepared": whatsapp_prepared,
             "sms_disabled": len(preferences),
         },
         "latest_snapshot": {

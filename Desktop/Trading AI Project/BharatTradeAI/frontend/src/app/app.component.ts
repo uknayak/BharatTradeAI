@@ -69,6 +69,7 @@ interface AiStockPick {
 })
 export class AppComponent implements OnInit, OnDestroy {
   private readonly api = inject(ApiService);
+  private newsRequestId = 0;
 
   readonly section = signal<Section>('overview');
   readonly health = signal<HealthResponse | null>(null);
@@ -288,7 +289,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
-  async loadTradingAlertsDashboard(): Promise<void> {
+  async loadTradingAlertsDashboard(preserveNotice = false): Promise<void> {
     if (!this.tradingAlertsApiKey().trim()) {
       this.tradingAlertsError.set('Enter the configured Trading Alerts admin API key.');
       return;
@@ -296,9 +297,16 @@ export class AppComponent implements OnInit, OnDestroy {
     this.tradingAlertsLoading.set(true);
     this.tradingAlertsError.set('');
     try {
-      const dashboard = await this.api.getTradingAlertsDashboard(this.tradingAlertsApiKey().trim());
+      const apiKey = this.tradingAlertsApiKey().trim();
+      const [dashboard, preferences] = await Promise.all([
+        this.api.getTradingAlertsDashboard(apiKey),
+        this.api.getTradingAlertPreferences(apiKey)
+      ]);
       this.tradingAlertsDashboard.set(dashboard);
-      this.tradingAlertsNotice.set('');
+      const preference = preferences.preferences.find(item => item.user_id === preferences.admin_user_id);
+      if (preference) this.tradingAlertsPreference.set(preference);
+      else this.ensureTradingAlertPreference();
+      if (!preserveNotice) this.tradingAlertsNotice.set('');
     } catch (error: unknown) {
       this.tradingAlertsError.set(this.apiErrorMessage(error, 'The Trading Alerts dashboard could not be opened.'));
     } finally {
@@ -316,7 +324,7 @@ export class AppComponent implements OnInit, OnDestroy {
       const saved = await this.api.saveTradingAlertPreferences(this.tradingAlertsApiKey().trim(), request);
       this.tradingAlertsPreference.set(saved);
       this.tradingAlertsNotice.set('Notification preferences saved. Email delivery requires explicit consent.');
-      await this.loadTradingAlertsDashboard();
+      await this.loadTradingAlertsDashboard(true);
     } catch (error: unknown) {
       this.tradingAlertsError.set(this.apiErrorMessage(error, 'Notification preferences could not be saved.'));
     } finally {
@@ -372,7 +380,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.tradingAlertsWhatsApp.set(result);
       this.tradingAlertsNotice.set(result.notice);
       window.open(result.url, '_blank', 'noopener,noreferrer');
-      await this.loadTradingAlertsDashboard();
+      await this.loadTradingAlertsDashboard(true);
     } catch (error: unknown) {
       this.tradingAlertsError.set(this.apiErrorMessage(error, 'WhatsApp message could not be prepared.'));
     } finally {
@@ -390,7 +398,7 @@ export class AppComponent implements OnInit, OnDestroy {
     try {
       if (action === 'generate') {
         await this.api.generateTradingAlertPredictions(this.tradingAlertsApiKey().trim());
-        this.tradingAlertsNotice.set('A fresh 60%+ validated prediction snapshot was generated.');
+        this.tradingAlertsNotice.set('A fresh snapshot for calibrated upward probabilities strictly above 60% was generated.');
       } else if (action === 'run') {
         const result = await this.api.runTradingAlerts(this.tradingAlertsApiKey().trim());
         this.tradingAlertsNotice.set(`Scheduler run finished with status: ${result.status}.`);
@@ -398,7 +406,7 @@ export class AppComponent implements OnInit, OnDestroy {
         const result = await this.api.testTradingAlertEmail(this.tradingAlertsApiKey().trim());
         this.tradingAlertsNotice.set(`Test email sent to ${result.recipient}.`);
       }
-      await this.loadTradingAlertsDashboard();
+      await this.loadTradingAlertsDashboard(true);
     } catch (error: unknown) {
       this.tradingAlertsError.set(this.apiErrorMessage(error, 'The Trading Alerts action could not be completed.'));
     } finally {
@@ -413,6 +421,9 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   searchStockAnalystInstruments(query: string): void {
+    if (query.trim().toUpperCase() !== this.stockAnalystSymbol().trim().toUpperCase()) {
+      this.clearStockAnalystContext();
+    }
     this.stockAnalystSymbol.set(query);
     if (this.stockAnalystSearchTimer) clearTimeout(this.stockAnalystSearchTimer);
     this.stockAnalystSearchResults.set([]);
@@ -439,6 +450,12 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   selectStockAnalystInstrument(instrument: StockAnalystInstrument): void {
+    if (
+      this.stockAnalystSymbol().trim().toUpperCase() !== instrument.symbol ||
+      this.stockAnalystExchange() !== instrument.exchange
+    ) {
+      this.clearStockAnalystContext();
+    }
     this.stockAnalystSymbol.set(instrument.symbol);
     this.stockAnalystExchange.set(instrument.exchange);
     this.stockAnalystSearchResults.set([]);
@@ -448,8 +465,26 @@ export class AppComponent implements OnInit, OnDestroy {
 
   setStockAnalystStrategy(value: string): void {
     if (value === 'intraday' || value === 'swing' || value === 'equity' || value === 'long_term') {
+      if (value !== this.stockAnalystStrategy()) {
+        this.stockAnalystAnalysis.set(null);
+        this.stockAnalystError.set('');
+        this.stockAnalystTrainingNotice.set('');
+      }
       this.stockAnalystStrategy.set(value);
     }
+  }
+
+  setStockAnalystExchange(value: string): void {
+    if (value !== 'NSE' && value !== 'BSE') return;
+    if (value !== this.stockAnalystExchange()) this.clearStockAnalystContext();
+    this.stockAnalystExchange.set(value);
+  }
+
+  private clearStockAnalystContext(): void {
+    this.stockAnalystConversation.set([]);
+    this.stockAnalystAnalysis.set(null);
+    this.stockAnalystError.set('');
+    this.stockAnalystTrainingNotice.set('');
   }
 
   selectAndAnalyzeStockStrategy(value: string): void {
@@ -1228,6 +1263,20 @@ export class AppComponent implements OnInit, OnDestroy {
     }).join(' ');
   }
 
+  get stockChartRangeStats(): { low: number; high: number; changePct: number | null } | null {
+    const closes = this.stockChartCandles
+      .map(candle => candle.close)
+      .filter(price => Number.isFinite(price));
+    if (!closes.length) return null;
+    const first = closes[0];
+    const last = closes[closes.length - 1];
+    return {
+      low: Math.min(...closes),
+      high: Math.max(...closes),
+      changePct: first > 0 ? ((last - first) / first) * 100 : null
+    };
+  }
+
   get stockChartLastTime(): string | null {
     const candles = this.stockChartCandles;
     return candles.length ? candles[candles.length - 1].timestamp : null;
@@ -1245,7 +1294,7 @@ export class AppComponent implements OnInit, OnDestroy {
     return Number.isFinite(timestamp) ? Math.max(0, Math.floor((Date.now() - timestamp) / 1000)) : null;
   }
 
-  get isIndianMarketOpen(): boolean {
+  get isWithinIndianTradingHours(): boolean {
     const parts = new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Asia/Kolkata',
       weekday: 'short',
@@ -1257,6 +1306,16 @@ export class AppComponent implements OnInit, OnDestroy {
     const minuteOfDay = Number(values['hour']) * 60 + Number(values['minute']);
     return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(values['weekday']) &&
       minuteOfDay >= 9 * 60 + 15 && minuteOfDay < 15 * 60 + 30;
+  }
+
+  openStockAnalystForSelectedStock(): void {
+    const quote = this.selectedStockQuote;
+    if (!quote || quote.type !== 'EQUITY') return;
+    this.stockAnalystSymbol.set(quote.symbol);
+    this.stockAnalystExchange.set(quote.exchange === 'BSE' ? 'BSE' : 'NSE');
+    this.stockAnalystQuestion.set('Analyze this stock using the selected strategy.');
+    this.clearStockAnalystContext();
+    this.setSection('analyst-chat');
   }
 
   updateStockSearch(value: string): void {
@@ -1340,7 +1399,7 @@ export class AppComponent implements OnInit, OnDestroy {
         const result = await this.api.getStockIntraday(symbol, '5m');
         if (requestId === this.stockChartRequestId) this.stockIntraday.set(result);
       } else {
-        const result = await this.api.getStockHistory(symbol);
+        const result = await this.api.getStockHistory(symbol, 500);
         if (requestId === this.stockChartRequestId) this.stockDailyHistory.set(result);
       }
     } catch (error: unknown) {
@@ -1506,13 +1565,26 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   async searchNews(): Promise<void> {
+    const requestId = ++this.newsRequestId;
     this.newsLoading.set(true);
     this.newsError.set('');
 
     try {
-      this.newsResponse.set(await this.api.getNews(this.newsQuery().trim()));
+      const response = await this.api.getNews(this.newsQuery().trim());
+      if (requestId !== this.newsRequestId) return;
+      this.newsResponse.set(response);
+      if (this.newsSourceFilter() !== 'ALL' &&
+        !response.articles.some(article => article.source === this.newsSourceFilter())) {
+        this.newsSourceFilter.set('ALL');
+      }
+      if (this.newsCompanyFilter() !== 'ALL' &&
+        !response.articles.some(article =>
+          article.listings.some(listing => listing.symbol === this.newsCompanyFilter())
+        )) {
+        this.newsCompanyFilter.set('ALL');
+      }
     } catch (error: unknown) {
-      this.newsResponse.set(null);
+      if (requestId !== this.newsRequestId) return;
       if (error instanceof HttpErrorResponse && error.status === 503) {
         this.newsError.set(typeof error.error?.detail === 'string' ? error.error.detail : 'The free news provider is rate-limiting searches. Wait before trying again.');
       } else if (error instanceof HttpErrorResponse && error.status === 502) {
@@ -1522,7 +1594,7 @@ export class AppComponent implements OnInit, OnDestroy {
       }
 
     } finally {
-      this.newsLoading.set(false);
+      if (requestId === this.newsRequestId) this.newsLoading.set(false);
     }
   }
 
@@ -1600,6 +1672,23 @@ export class AppComponent implements OnInit, OnDestroy {
     }
     return [...companies].map(([symbol, name]) => ({ symbol, name }))
       .sort((left, right) => left.name.localeCompare(right.name));
+  }
+
+  get newsEvidenceStats(): {
+    publisherCount: number;
+    providerLabelCount: number;
+    providerToneCount: number;
+    keywordEstimateCount: number;
+  } {
+    const articles = this.newsResponse()?.articles ?? [];
+    return {
+      publisherCount: new Set(
+        articles.map(article => article.source.trim().toLocaleLowerCase()).filter(Boolean)
+      ).size,
+      providerLabelCount: articles.filter(article => article.sentiment_source === 'provider').length,
+      providerToneCount: articles.filter(article => article.sentiment_source === 'provider_tone').length,
+      keywordEstimateCount: articles.filter(article => article.sentiment_source === 'keyword_heuristic').length
+    };
   }
 
   get filteredNewsArticles() {

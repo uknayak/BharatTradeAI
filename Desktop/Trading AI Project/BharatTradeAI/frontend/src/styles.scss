@@ -65,6 +65,10 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7da895; outline-offs
 .alerts-form-grid input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--green); }
 .alerts-sms-note { display: flex; gap: 12px; margin: 16px 0; padding: 12px 14px; border: 1px solid #eadfcf; background: #fff9ef; color: #846839; font-size: 10px; }
 .alerts-sms-note strong { font: 9px var(--mono); text-transform: uppercase; }
+.alerts-whatsapp-link { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 15px; border-color: #d7e6d9; background: #f6faf6; }
+.alerts-whatsapp-link > div { display: grid; gap: 4px; }
+.alerts-whatsapp-link strong { color: #3a6045; font-size: 11px; }
+.alerts-whatsapp-link span { color: #77857b; font-size: 9px; }
 .alerts-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .alerts-summary-grid article { display: grid; gap: 8px; min-height: 88px; align-content: center; }
 .alerts-summary-grid span { color: #75837a; font: 9px var(--mono); text-transform: uppercase; }
@@ -82,6 +86,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7da895; outline-offs
 }
 @media (max-width: 650px) {
   .alerts-access-panel, .alerts-section-heading, .alerts-scheduler-times { align-items: stretch; flex-direction: column; }
+  .alerts-whatsapp-link { align-items: flex-start; flex-direction: column; }
   .alerts-api-key-row { min-width: 0; }
   .alerts-form-grid, .alerts-summary-grid { grid-template-columns: 1fr; }
   .alerts-form-grid .alerts-consent { grid-column: auto; }
@@ -203,6 +208,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7da895; outline-offs
 .stock-list-panel { min-width: 0; padding: 0; }
 .stock-list-heading { align-items: center; padding: 18px 20px; }
 .stock-list-heading h2 { margin-bottom: 0; }
+.stock-chart-actions { display: flex; align-items: center; gap: 10px; }
 .stock-refresh-note { color: #87938a; font: 9px var(--mono); }
 .stock-table-scroll { max-height: 560px; border-top: 1px solid #edf0ec; }
 .stock-table { min-width: 900px; }
@@ -218,6 +224,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7da895; outline-offs
 .stock-attribution strong { display: block; color: #69776e; font-weight: 600; }
 @media (max-width: 650px) {
   .stock-toolbar, .stock-list-heading { align-items: flex-start; flex-direction: column; padding: 15px; }
+  .stock-chart-actions { width: 100%; align-items: flex-start; flex-direction: column; }
   .stock-toolbar .secondary-button { align-self: flex-start; }
   .stock-index-grid { grid-template-columns: 1fr; gap: 9px; }
   .stock-index-card { padding: 15px; }
@@ -388,6 +395,12 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7da895; outline-offs
 .ai-screening-stats small { color: #8a968e; font-size: 8px; }
 .ai-screening-note { display: flex; align-items: center; gap: 7px; margin: 0 22px 12px; color: #859188; font-size: 9px; line-height: 1.5; }
 .ai-screening-note > span { display: grid; width: 15px; height: 15px; flex: 0 0 15px; place-items: center; border: 1px solid #d9e5db; border-radius: 50%; color: #62816c; font: 9px var(--mono); }
+.ai-screening-exclusions { margin: 0 22px 14px; padding: 10px 12px; border: 1px solid #e8eee8; border-radius: 8px; background: #fbfcfb; color: #75837a; font-size: 9px; }
+.ai-screening-exclusions summary { color: #46604f; font-weight: 700; cursor: pointer; }
+.ai-screening-exclusions p { margin: 7px 0; }
+.ai-screening-exclusions ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ai-screening-exclusions li { display: flex; align-items: center; gap: 5px; padding: 5px 7px; border: 1px solid #e8eee8; border-radius: 6px; background: #fff; }
+.ai-screening-exclusions li strong { color: #3e5948; font: 10px var(--mono); }
 .ai-opportunity-list { display: grid; gap: 12px; padding: 0 22px 22px; }
 .ai-opportunity-card { min-width: 0; padding: 17px 18px 15px; border: 1px solid #e3ebe3; border-radius: 12px; background: linear-gradient(135deg, #fff 0%, #fcfdfc 100%); box-shadow: 0 3px 12px #203c2e07; transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
 .ai-opportunity-card:hover { transform: translateY(-2px); border-color: #cbdccc; box-shadow: 0 8px 22px #203c2e0d; }
@@ -455,6 +468,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7da895; outline-offs
   .ai-screening-stats > div { padding: 9px; }
   .ai-screening-stats strong { font-size: 15px; }
   .ai-screening-note { align-items: flex-start; margin: 0 13px 10px; font-size: 8px; }
+  .ai-screening-exclusions { margin-right: 12px; margin-left: 12px; }
   .ai-opportunity-list { gap: 9px; padding: 0 12px 13px; }
   .ai-opportunity-card { padding: 13px 12px 11px; }
   .ai-opportunity-card-heading { align-items: flex-start; gap: 9px; }
